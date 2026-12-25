@@ -2,6 +2,8 @@
 import {useEffect,useState,useRef,type ReactNode} from 'react'
 import {Plus, X, ChevronDown, Columns3, List, Search, SlidersHorizontal, Ellipsis,Flag, CircleDashed, CircleCheck, CircleDot, UserRound, CalendarDays, ListChecks, CloudCheck, LoaderCircle, ArrowDownToLine, ArrowUpFromLine, Pencil, Check, FolderOpen, Clock3, Ban, Trash2, AlertCircle, FolderPlus, Eye, LockKeyhole} from 'lucide-react'
 import {newTask,projectSchema,workspace,type Project,type Task,areas, priorities, statuses,types,doneChecks,code,check} from './model'
+import {loadGuest,saveGuest} from './guest'
+import {Monitor} from 'lucide-react'
 import Editor from './editor'
 const labels=['be','fe','data','ui','qa','infra','docs','product']
 export function Tag({area}:{area:Task['area'][number]}){return <span className={'tag '+labels[areas.indexOf(area)]}>{area}</span>}
@@ -20,6 +22,7 @@ export function Modal({close,children,wide=false}:{close:()=>void,children:React
 type Filter={area:string,priority:string,person:string,blocked:boolean}
 const clear:Filter={area:'',priority:'',person:'',blocked:false}
 export default function Page(){
+ const [guest,setGuest]=useState(false),[memory,setMemory]=useState(false)
  const [projects,setProjects]=useState<Project[]>([]),[rev,setRev]=useState(0),[key,setKey]=useState(''),[busy,setBusy]=useState(false)
  const [msg,setMsg]=useState(''),[error,setError]=useState(''),[menu,setMenu]=useState(''),[view,setView]=useState('board')
  const [query,search]=useState(''),[filter,setFilter]=useState(clear),[project,setProject]=useState<Project|null>(null),[mode,setMode]=useState('')
@@ -27,18 +30,35 @@ export default function Page(){
  const file=useRef<HTMLInputElement>(null),dragged=useRef(0)
  const p=projects.find(x=>x.key===key)||projects[0]
  useEffect(()=>{
- fetch('/api/board',{cache:'no-store'}).then(async res=>{
- if(!res.ok)throw Error(res.status===401?'Silakan masuk melalui ChatGPT untuk membuka ruang kerja ini.':'Ruang kerja belum dapat dimuat.')
- const data=await res.json() as {projects:Project[],rev:number}
- setProjects(workspace.parse(data.projects));setRev(data.rev);setKey(localStorage.getItem('ruang-key')||'')
- }).catch(e=>setError(e.message.length<100?e.message:'Gagal membaca ruang kerja.'))
+ let active=true
+ function openLocal(){
+ if(!active)return
+ try{
+ const data=loadGuest()
+ setGuest(true);setMemory(data.memory);setRev(data.rev);setProjects(data.projects)
+ try{setKey(localStorage.getItem('ruang-guest-key')||'')}catch{}
+ }catch{setError('Data lokal tidak dapat dibaca. Salin cadangan browser sebelum menghapus data situs.')}
+ }
+ async function open(){
+ if(new URLSearchParams(location.search).get('mode')==='tamu'){openLocal();return}
+ const res=await fetch('/api/board',{cache:'no-store',redirect:'manual'})
+ if(!active)return
+ if(res.status===401||res.type==='opaqueredirect'){openLocal();return}
+ if(!res.ok)throw Error()
+ const data=await res.json() as {guest?:boolean,projects:Project[],rev:number}
+ if(!active)return
+ if(data.guest){openLocal();return}
+ setProjects(workspace.parse(data.projects));setRev(data.rev)
+ try{setKey(localStorage.getItem('ruang-key')||'')}catch{}
+ }
+ open().catch(()=>{if(active)setError('Ruang kerja belum dapat dimuat.')})
  function dismiss(e:Event){if(!(e.target as HTMLElement).closest('.anchor'))setMenu('')}
  const esc=(e:KeyboardEvent)=>{if(e.key==='Escape')setMenu('')}
  document.addEventListener('pointerdown',dismiss);document.addEventListener('keydown',esc)
- return()=>{document.removeEventListener('pointerdown',dismiss);document.removeEventListener('keydown',esc)}
+ return()=>{active=false;document.removeEventListener('pointerdown',dismiss);document.removeEventListener('keydown',esc)}
  },[])
  useEffect(()=>{if(!msg)return;const t=setTimeout(()=>setMsg(''),3100);return()=>clearTimeout(t)},[msg])
- function choose(k:string){setKey(k);localStorage.setItem('ruang-key',k);setMenu('');setFilter(clear);search('');setView('board');setError('')}
+ function choose(k:string){setKey(k);try{localStorage.setItem(guest?'ruang-guest-key':'ruang-key',k)}catch{};setMenu('');setFilter(clear);search('');setView('board');setError('')}
  function toggle(m:string){setMenu(menu===m?'':m)}
  async function persist(list:Project[],note:string){
  if(busy)return false
@@ -46,6 +66,10 @@ export default function Page(){
  if(!parsed.success){setError('Periksa kembali isian, kode unik proyek, dan panjang teks.');return false}
  setBusy(true);setError('')
  try{
+ if(guest){
+ if(!memory&&!saveGuest(parsed.data,rev))throw Error('Tab lain mengubah data ini. Salin perubahanmu, lalu muat ulang.')
+ setRev(rev+1);setProjects(parsed.data);setMsg(memory?'Perubahan hanya berlaku sampai tab dimuat ulang':note);return true
+ }
  const r=await fetch('/api/board',{method:'PUT',headers:{'Content-Type':'application/json','X-Ruang':'1'},body:JSON.stringify({projects:parsed.data,rev})})
  if(!r.ok)throw Error(r.status===409?'Ada pembaruan di perangkat lain. Salin perubahanmu lalu muat ulang.':r.status===413?'Ukuran data melebihi kapasitas ruang kerja.':'Gagal menyimpan perubahan. Silakan coba lagi.')
  setRev((await r.json() as {rev:number}).rev);setProjects(parsed.data);setMsg(note);return true
@@ -83,7 +107,7 @@ export default function Page(){
  if(i===3&&(t.blocked||doneChecks(t)<t.dod.length+t.ac.length)){openTask(next);return}
  submit(next)
  }
- if(!p)return <div className="loading">{error?<><AlertCircle/>{error}<button className="primary" onClick={()=>location.reload()}>Muat ulang</button></>:<><LoaderCircle className="spin"/> Membuka ruang kerja…</>}</div>
+ if(!p)return <div className="loading">{error?<><AlertCircle/>{error}<button className="primary" onClick={()=>location.reload()}>Muat ulang</button><a className="signin" href="/?mode=tamu">Buka sebagai tamu</a></>:<><LoaderCircle className="spin"/> Membuka ruang kerja…</>}</div>
  const persons=Array.from(new Set(p.tasks.map(t=>t.person).filter(Boolean)))
  const done=p.tasks.filter(t=>t.status==='Selesai').length,percent=Math.round(100*done/(p.tasks.length||1))
  const filtered=p.tasks.filter(t=>(!filter.person||(t.person||'-')===filter.person)&&(!filter.area||t.area.some(a=>a===filter.area))&&(!filter.blocked||t.blocked)&&(!filter.priority||filter.priority===t.priority)&&[code(p,t),t.title,t.description,t.reference,t.blocked,t.person,...t.area].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
@@ -102,14 +126,15 @@ export default function Page(){
  return <>
  <header><div className="container nav"><div className="brand"><img src="/favicon.svg" alt=""/>Ruang Kerja</div><i/>
  <div className="anchor"><button className="switch" onClick={()=>toggle('projects')}><FolderOpen size={18}/>Proyek<ChevronDown size={15}/></button>
- {menu==='projects'&&<div className="menu projects"><b>Semua proyek</b>{projects.map(x=><button key={x.key} onClick={()=>choose(x.key)}>{x.name}{p.key===x.key&&<Check size={16}/>}</button>)}<hr/><button onClick={()=>startProject('new')}><FolderPlus size={17}/>Proyek baru</button><button onClick={()=>{setMenu('');file.current?.click()}}><ArrowUpFromLine size={17}/>Impor JSON</button></div>}</div>
- <div className="spacer"/><span className="saved">{busy?<LoaderCircle className="spin" size={17}/>:<CloudCheck size={18}/>} {busy?'Menyimpan…':'Tersimpan'}</span>
- <button className="secondary newproject" aria-label="Proyek baru" onClick={()=>startProject('new')}><Plus size={17}/><span>Proyek baru</span></button><div title="Tech Lead · Ruang kerja privat" className="profile">TL</div>
+ {menu==='projects'&&<div className="menu projects"><b>Semua proyek</b>{projects.map(x=><button key={x.key} onClick={()=>choose(x.key)}>{x.name}{p.key===x.key&&<Check size={16}/>}</button>)}<hr/>{!guest&&<a className="localLink" href="/?mode=tamu"><Monitor size={16}/>Buka papan tamu</a>}<button onClick={()=>startProject('new')}><FolderPlus size={17}/>Proyek baru</button><button onClick={()=>{setMenu('');file.current?.click()}}><ArrowUpFromLine size={17}/>Impor JSON</button></div>}</div>
+ <div className="spacer"/><span className="saved">{guest?<><Monitor size={17}/>{memory?'Sesi sementara':'Disimpan di browser'}</>:busy?<LoaderCircle className="spin" size={17}/>:<CloudCheck size={18}/>} {!guest&&(busy?'Menyimpan…':'Tersimpan')}</span>
+ <button className="secondary newproject" aria-label="Proyek baru" onClick={()=>startProject('new')}><Plus size={17}/><span>Proyek baru</span></button>{guest?<a className="signin" href="/signin-with-chatgpt?return_to=%2F" target="_top" title="Buka data akun terpisah">Masuk</a>:<div title="Tech Lead · Ruang kerja privat" className="profile">TL</div>}
  </div></header>
  <input hidden type="file" accept=".json,application/json" ref={file} onChange={e=>{const f=e.target.files?.[0];if(f)importFile(f);e.target.value=''}}/>
  <main className="container">
+ {guest&&memory&&<div role="status" className="error">Penyimpanan browser dinonaktifkan. Ekspor proyek sebelum menutup atau memuat ulang tab.</div>}
  <section className="hero">
- <div className="eyebrow"><LockKeyhole size={14}/>Proyek privat</div>
+ <div className="eyebrow">{guest?<><Monitor size={15}/>{memory?'Tamu · Sesi sementara':'Tamu · Hanya di browser ini'}</>:<><LockKeyhole size={14}/>Proyek privat</>}</div>
  <div className="projecthead"><h1>{p.name}</h1>
  <div className="anchor"><button aria-label="Pengaturan proyek" className="dots" onClick={()=>toggle('tools')}><Ellipsis size={23}/></button>
  {menu==='tools'&&<div className="menu tools"><button onClick={()=>startProject('rename',p)}><Pencil size={16}/>Ubah nama proyek</button><button onClick={()=>{setMenu('');saveFile(p)}}><ArrowDownToLine size={16}/>Ekspor proyek (JSON)</button><button onClick={()=>{setMenu('');file.current?.click()}}><ArrowUpFromLine size={16}/>Impor proyek</button></div>}</div>

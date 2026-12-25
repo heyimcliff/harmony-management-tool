@@ -4,11 +4,11 @@ import {initial} from '../../seed'
 export const dynamic='force-dynamic'
 const send=(x:unknown,status=200)=>Response.json(x,{status,headers:{'Cache-Control':'private, no-store'}})
 function identity(r:Request){
- return r.headers.get("oai-authenticated-user-id") || (process.env.NODE_ENV==='development'&&['127.0.0.1','localhost'].includes(new URL(r.url).hostname)?'preview':null)
+ return r.headers.get("oai-authenticated-user-id")
 }
 export async function GET(r:Request){
  const user=identity(r)
- if(!user)return send({},401)
+ if(!user)return send({guest:true})
  const load=()=>env.DB.prepare('SELECT revision,payload FROM workspace WHERE owner_id=?').bind(user).first<{revision:number,payload:string}>()
  let data=await load()
  if(!data){
