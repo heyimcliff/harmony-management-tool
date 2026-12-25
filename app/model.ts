@@ -6,18 +6,36 @@ export const types=['Fitur','Tugas','Bug','Riset','Dokumentasi','Refaktor'] as c
 export const check=(text:string,done=false)=>({text,done})
 const title=z.string().trim().min(1).max(160), text=z.string().max(4000)
 const checks=z.array(z.object({text:z.string().trim().min(1).max(500),done:z.boolean()})).max(40)
+const planId=z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/).refine(v=>v!=='-')
+const optionalId=planId.optional()
+export const itemSchema=z.object({
+ id:planId, name:z.string().trim().min(1).max(90),description:z.string().trim().max(1200),
+ due:z.union([z.literal(''),z.string().date()]), milestoneId:optionalId
+}).strict()
+export type Item=z.infer<typeof itemSchema>
+export const planSchema=z.object({
+ epics:z.array(itemSchema).max(300), milestones:z.array(itemSchema).max(150)
+})
+export type Plan=z.infer<typeof planSchema>
+export type Kind=keyof Plan
 export const taskSchema=z.object({
   id:z.number().int().positive().max(999999),title,description:text,out:text,reference:text,
   area:z.array(z.enum(areas)).min(1).max(8),type:z.enum(types),priority:z.enum(priorities),
   status:z.enum(statuses),person:z.string().max(60),due:z.string().regex(/^(\d{4}-\d{2}-\d{2})?$/),
-  hours:z.number().min(0).max(999),blocked:z.string().max(300),ac:checks,dod:checks
+  hours:z.number().min(0).max(999),blocked:z.string().max(300),ac:checks,dod:checks,epicId:optionalId,milestoneId:optionalId
 })
 export type Task=z.infer<typeof taskSchema>
 const unique=(arr:unknown[])=>new Set(arr).size===arr.length
 export const projectSchema=z.object({
  key:z.string().regex(/^[A-Z][A-Z0-9]{1,7}$/),name:title,next:z.number().int().positive().max(1000000),
- tasks:z.array(taskSchema).max(1000)
-}).refine(p=>unique(p.tasks.map(t=>t.id))&&p.tasks.every(t=>t.id<p.next))
+ tasks:z.array(taskSchema).max(1000),plan:planSchema.optional()
+}).refine(p=>{
+ const {epics,milestones}=p.plan??{epics:[],milestones:[]}
+ const e=new Set(epics.map(x=>x.id)),m=new Set(milestones.map(x=>x.id))
+ return [epics,milestones].every(list=>unique(list.map(x=>x.id))&&unique(list.map(x=>x.name.toLowerCase())))&&
+ milestones.every(x=>!x.milestoneId)&&epics.every(x=>!x.due&&(!x.milestoneId||m.has(x.milestoneId)))&&
+ unique(p.tasks.map(t=>t.id))&&p.tasks.every(t=>t.id<p.next&&(!t.epicId||e.has(t.epicId))&&(!t.milestoneId||(!t.epicId&&m.has(t.milestoneId))))
+})
 export type Project=z.infer<typeof projectSchema>
 export const workspace=z.array(projectSchema).min(1).max(100).refine(ps=>unique(ps.map(p=>p.key)))
 export const doneChecks=(t:Task)=>[...t.ac,...t.dod].filter(c=>c.done).length

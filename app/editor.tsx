@@ -1,9 +1,10 @@
 "use client"
 import {useState} from 'react'
 import {Plus, X, Trash2} from 'lucide-react'
-import {type Task,areas, priorities, statuses,types,check} from './model'
+import {PlanFields} from './plan-ui'
+import {type Project,type Task,areas, priorities, statuses,types,check} from './model'
 import {Modal,Tag} from './page'
-export default function Editor({shared,original,id,exists,people,busy,error,cancel,save}:{shared:boolean,original:Task,id:string,exists:boolean,people:string[],busy:boolean,error:string,cancel:()=>void,save:(t:Task,remove?:boolean)=>void}){
+export default function Editor({p,shared,original,id,exists,people,busy,error,cancel,save}:{p:Project,shared:boolean,original:Task,id:string,exists:boolean,people:string[],busy:boolean,error:string,cancel:()=>void,save:(t:Task,remove?:boolean)=>void}){
  const [t,set]=useState(original),[confirm,ask]=useState('')
  const change=(v:Partial<Task>)=>set({...t,...v})
  function close(){if(JSON.stringify(t)!==JSON.stringify(original))ask('discard');else cancel()}
@@ -21,6 +22,7 @@ export default function Editor({shared,original,id,exists,people,busy,error,canc
  <div className="row top"><b>{exists?id:'Tugas baru · '+id}{shared?' · Papan tim':''}</b><button type="button" onClick={close} aria-label="Tutup"><X size={21}/></button></div>
  <div className="scroll"><label>Judul tugas<input className="big" required autoFocus={!exists} maxLength={160} value={t.title} placeholder="Apa yang perlu dikerjakan?" onChange={e=>change({title:e.target.value})}/></label>
  <div className="grid3">{(['status','priority','type'] as const).map((k,i)=><label key={k}>{['Status','Prioritas','Jenis'][i]}<select value={t[k]} onChange={e=>change({[k]:e.target.value})}>{[statuses,priorities,types][i].map(v=><option key={v}>{v}</option>)}</select></label>)}</div>
+ <PlanFields p={p} t={t} change={change}/>
  <section><h3>Area pekerjaan</h3><div className="tags">{areas.map(a=><button key={a} className={'option '+(t.area.includes(a)?'picked':'')} type="button" aria-pressed={t.area.includes(a)} onClick={()=>change({area:t.area.includes(a)?t.area.length>1?t.area.filter(x=>x!==a):t.area:[...t.area,a]})}><Tag area={a}/></button>)}</div></section>
  <div className="grid3"><label>Penanggung jawab<input list="people" value={t.person} maxLength={60} placeholder="Nama anggota" onChange={e=>change({person:e.target.value})}/><datalist id="people">{Array.from(new Set(['Tech Lead',...people])).map(name=><option key={name}>{name}</option>)}</datalist></label>
  <label>Tenggat<input type="date" value={t.due} onChange={e=>change({due:e.target.value})}/></label><label>Estimasi (jam)<input type="number" min="0" max="999" step="any" value={t.hours||''} placeholder="Belum diisi" onChange={e=>change({hours:+e.target.value})}/></label></div>

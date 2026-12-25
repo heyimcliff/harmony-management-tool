@@ -12,3 +12,66 @@ dialog{border:0;padding:0;border-radius:19px;width:min(440px,95vw);max-height:94
 .signin:hover,.localLink:hover{text-decoration:underline}
 .localLink{display:flex;align-items:center;gap:10px;padding:11px}
 @media(max-width:480px){.nav{gap:8px}.nav .switch{padding:0}.nav .brand{font-size:16px}.nav .brand img{width:23px}.nav .newproject{width:31px;min-height:31px}.signin{font-size:13px}}
+
+/* Grouping and release planning */
+.taskTitle{display:grid;gap:6px;min-width:0}
+.taskGroup,.planMeta,.planMeta span,.measure span,.pieces,.planScope,.planIntro,.planFoot,.planHead{display:flex;align-items:center;gap:6px}
+.taskGroup{color:#596783;font-size:12.5px;line-height:1.4;font-weight:500}
+.planScope{flex-wrap:wrap;gap:10px;margin:-6px 0 18px;color:var(--gray);font-size:13px}
+.planScope button,.pieces button{padding:6px 9px;font-size:13px;border-radius:6px;color:#4b5888;background:#f0f2fb;text-align:left;overflow-wrap:anywhere}
+.planScope button:hover,.pieces button:hover{background:#e2e7fb}
+.planIntro,.planFoot{justify-content:space-between;flex-wrap:wrap;font-size:14px;color:var(--gray);line-height:1.5}
+.planIntro{margin-bottom:18px}
+.textlink{color:var(--green);font-weight:600;gap:6px}
+.textlink:hover{text-decoration:underline}
+.planGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;padding-bottom:48px}
+.planCard{display:flex;flex-direction:column;padding:21px;border-radius:16px;border:1px solid var(--line);box-shadow:0 2px 4px #16352e08;overflow-wrap:anywhere}
+.planHead{gap:11px;margin-bottom:17px}
+.planGlyph,.pencil{display:grid;place-items:center;height:36px;width:36px;border-radius:10px;flex-shrink:0;color:#5b57ae;background:#f0edff}
+.milestones .planGlyph{background:#ddf6ef;color:#10765d}
+.planMeta{font-size:13px;color:#56666a;line-height:1.4}
+.late{color:#b44829}
+.pencil{width:31px;height:31px;background:transparent;color:#667977;margin-left:auto}
+.pencil:hover{background:#eaf6f1}
+.planCard h2{font-size:19px;line-height:1.35;margin-bottom:7px}
+.planCard p{color:#58686a;font-size:14px;line-height:1.55;white-space:pre-wrap}
+.pieces{flex-wrap:wrap;margin-top:16px}
+.measure{margin-top:auto;padding:24px 0 18px;color:#4b5d59;font-size:13px}
+.measure b,.fulfilled .measure span,.fulfilled .planFoot>span{color:var(--green)}
+.measure progress{display:block;height:7px;width:100%;border-radius:10px;background:#e8efed;border:none;appearance:none;margin-top:10px;overflow:hidden;accent-color:var(--green)}
+.measure progress::-webkit-progress-bar{background:#e8efed}
+.measure progress::-webkit-progress-value{background:#178c70;border-radius:10px}
+.measure progress::-moz-progress-bar{background:#178c70}
+.planFoot{font-size:13px;border-top:1px solid #edf0ef;padding-top:15px}
+.ties{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 12px}
+.ties small{grid-column:1/-1}
+.ties label,.planEdit label,.filterpanel label{min-width:0;grid-template-columns:minmax(0,1fr)}
+.ties select:disabled{background:#f3f6f5;color:#55625e;opacity:1}
+.assign h3{margin:0}
+.assign .row{margin-bottom:8px;flex-wrap:wrap}
+.assign input[type=search]{border-radius:7px;border:1px solid var(--line);font-size:14px;padding:8px;width:min(210px,100%)}
+.choices{margin-top:10px;border:1px solid var(--line);border-radius:10px;overflow:auto;max-height:32vh}
+.choices label{grid-template-columns:20px 68px minmax(0,1fr);align-items:center;gap:10px;font-weight:500;padding:11px 12px;cursor:pointer;line-height:1.45;overflow-wrap:anywhere}
+.choices label+label{border-top:1px solid #e9eeed}
+.choices label:hover,.choices label:has(:checked){background:#f0faf6}
+.choices label span,.choices small,.assign small,.ties small{color:#657471;font-size:13px}
+.choices small{display:block}
+.choices>small{padding:14px}
+.filterpanel{width:295px;gap:12px;max-height:min(70dvh,590px);overflow:auto}
+@media(max-width:1060px){.views{gap:15px}.views button{gap:5px}.toolbar .finder{width:155px}.planGrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:960px){
+.toolbar{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:10px}
+.toolbar>.spacer{display:none}.toolbar .views{grid-column:1/-1;grid-row:1;gap:24px}
+.views .active:after{bottom:0}.toolbar .finder{grid-column:1;grid-row:2;min-width:0;width:100%}
+.toolbar .filters{grid-column:2;grid-row:2}.toolbar .add{grid-column:3;grid-row:2;min-height:39px}
+}
+@media(max-width:700px){
+.planGrid{grid-template-columns:1fr;gap:14px}.planCard{padding:17px}.toolbar .views{justify-content:space-between;gap:6px}
+.ties{grid-template-columns:minmax(0,1fr);gap:12px}.toolbar{position:relative;gap:8px}.toolbar .filters{position:static}
+.filterpanel{right:auto;left:0;top:calc(100% - 8px);max-height:56dvh}
+.toolbar .secondary,.toolbar .primary,.toolbar .finder{font-size:13px;gap:5px;padding:0 9px}
+.choices label{grid-template-columns:18px 60px minmax(0,1fr);padding:10px 6px}
+.choices label span{font-size:12px}.planEdit .actions{flex-wrap:wrap}
+}
+@media(max-width:460px){.toolbar .views button{font-size:13px}.views button svg{height:15px;width:15px}.toolbar .secondary svg,.toolbar .finder svg{display:none}}
+@media(max-width:360px){.toolbar .add svg{display:none}}

@@ -3,7 +3,10 @@ import {useEffect,useState,useRef,type ReactNode} from 'react'
 import {Plus, X, ChevronDown, Columns3, List, Search, SlidersHorizontal, Ellipsis,Flag, CircleDashed, CircleCheck, CircleDot, UserRound, CalendarDays, ListChecks, CloudCheck, LoaderCircle, ArrowDownToLine, ArrowUpFromLine, Pencil, Check, FolderOpen, Clock3, Ban, Trash2, AlertCircle, FolderPlus, Eye, LockKeyhole} from 'lucide-react'
 import {newTask,projectSchema,workspace,type Project,type Task,areas, priorities, statuses,types,doneChecks,code,check} from './model'
 import {loadGuest,saveGuest} from './guest'
-import {Monitor, Users} from 'lucide-react'
+import {type Kind} from './model'
+import {applyPlan,blankPlan,epicOf,labelFor,targetOf,type Operation} from './planning'
+import {Planning,PlanModal,draftFor,type Draft} from './plan-ui'
+import {Monitor,Users,Layers,Milestone} from 'lucide-react'
 import Editor from './editor'
 const labels=['be','fe','data','ui','qa','infra','docs','product']
 export function Tag({area}:{area:Task['area'][number]}){return <span className={'tag '+labels[areas.indexOf(area)]}>{area}</span>}
@@ -19,8 +22,8 @@ export function Modal({close,children,wide=false}:{close:()=>void,children:React
  useEffect(()=>{const d=ref.current!;d.showModal();document.body.style.overflow='hidden';return()=>{d.close();document.body.style.overflow=''}},[])
  return <dialog ref={ref} className={wide?'wide':''} onCancel={e=>{e.preventDefault();close()}} onClick={e=>{if(e.target===ref.current)close()}}><div className="modalbody">{children}</div></dialog>
 }
-type Filter={area:string,priority:string,person:string,blocked:boolean}
-const clear:Filter={area:'',priority:'',person:'',blocked:false}
+type Filter={epics:string,milestones:string,area:string,priority:string,person:string,blocked:boolean}
+const clear:Filter={epics:'',milestones:'',area:'',priority:'',person:'',blocked:false}
 export default function Page(){
  const [guest,setGuest]=useState(false),[memory,setMemory]=useState(false)
  const [projects,setProjects]=useState<Project[]>([]),[rev,setRev]=useState(0),[key,setKey]=useState(''),[busy,setBusy]=useState(false)
@@ -28,13 +31,14 @@ export default function Page(){
  const [query,search]=useState(''),[filter,setFilter]=useState(clear),[project,setProject]=useState<Project|null>(null),[mode,setMode]=useState('')
  const [ticket,edit]=useState<Task|null>(null),[hover,setHover]=useState(-1),[dragId,drag]=useState(0)
  const file=useRef<HTMLInputElement>(null),dragged=useRef(0)
+ const [draft,setDraft]=useState<Draft|null>(null)
  const [team,setTeam]=useState<{project:Project,rev:number}|null>(null)
  const [offline,setOffline]=useState(false)
  const sharing=key==='@team'&&!guest
  const p=(sharing?team?.project:projects.find(x=>x.key===key)||projects[0]) as Project
  const applyTeam=(data:{project:Project,rev:number})=>setTeam(t=>!t||t.rev<data.rev?{project:projectSchema.parse(data.project),rev:data.rev}:t)
  useEffect(()=>{
-  if(!sharing||!team||busy||ticket||dragId||project)return
+  if(!sharing||!team||busy||draft||ticket||dragId||project)return
   let active=true,pending=false
   async function refresh(){
    if(document.hidden||pending)return
@@ -52,7 +56,7 @@ export default function Page(){
   window.addEventListener('focus',refresh)
   document.addEventListener('visibilitychange',refresh)
   return()=>{active=false;clearInterval(id);window.removeEventListener('focus',refresh);document.removeEventListener('visibilitychange',refresh)}
- },[sharing,team,busy,ticket,dragId,project])
+ },[sharing,team,busy,draft,ticket,dragId,project])
  
  useEffect(()=>{
  let active=true
@@ -146,16 +150,44 @@ export default function Page(){
  submit(next)
  }
  if(!p)return <div className="loading">{error?<><AlertCircle/>{error}<button className="primary" onClick={()=>location.reload()}>Muat ulang</button></>:<><LoaderCircle className="spin"/> Membuka ruang kerja…</>}</div>
+ const plan=p.plan||blankPlan
+ const kind:Kind|null=view==='epics'||view==='milestones'?view:null
+ const noun=kind?labelFor(kind):'tugas'
+ const groups=['epics','milestones'] as const
+ const milestoneOf=(t:Task)=>plan.milestones.find(m=>m.id===targetOf(p,t))
+ function openDraft(d:Draft){setError('');setMenu('');setDraft(d)}
+ function focus(k:Kind,id:string){setView('board');setFilter({...clear,[k]:id});search('');setMenu('')}
+ function fresh(status:Task['status']='Backlog'){
+  const t=newTask(p.next,status)
+  if(plan.epics.some(e=>e.id===filter.epics))t.epicId=filter.epics
+  else if(plan.milestones.some(m=>m.id===filter.milestones))t.milestoneId=filter.milestones
+  openTask(t)
+ }
+ async function savePlan(op:Operation){
+  if(busy)return
+  const note=labelFor(op.kind)+(op.action==='remove'?' dihapus. Semua tugas tetap ada.':' tersimpan')
+  try{
+   const next=applyPlan(p,op)
+   if(sharing){
+    setBusy(true);setError('')
+    const res=await fetch('/api/team',{method:'PUT',headers:{'X-Ruang':'1','Content-Type':'application/json'},redirect:'manual',body:JSON.stringify({rev:team!.rev,planning:op})})
+    if(!res.ok)throw Error(res.status===409?'Papan tim sudah berubah. Salin perubahanmu, lalu tutup dan muat ulang.':res.status===413?'Kapasitas papan telah tercapai.':'Perubahan belum tersimpan. Periksa isian dan koneksi.')
+    applyTeam(await res.json() as {project:Project,rev:number});setOffline(false);setMsg(note)
+   }else if(!await update(next,note))return
+   setDraft(null);reset()
+  }catch(e){setError(e instanceof Error?e.message:'Gagal menyimpan perubahan.')}finally{setBusy(false)}
+ }
  const persons=Array.from(new Set(p.tasks.map(t=>t.person).filter(Boolean)))
  const done=p.tasks.filter(t=>t.status==='Selesai').length,percent=Math.round(100*done/(p.tasks.length||1))
- const filtered=p.tasks.filter(t=>(!filter.person||(t.person||'-')===filter.person)&&(!filter.area||t.area.some(a=>a===filter.area))&&(!filter.blocked||t.blocked)&&(!filter.priority||filter.priority===t.priority)&&[code(p,t),t.title,t.description,t.reference,t.blocked,t.person,...t.area].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
+ const filtered=p.tasks.filter(t=>(!filter.epics||(t.epicId||'-')===filter.epics)&&(!filter.milestones||(targetOf(p,t)||'-')===filter.milestones)&&(!filter.person||(t.person||'-')===filter.person)&&(!filter.area||t.area.some(a=>a===filter.area))&&(!filter.blocked||t.blocked)&&(!filter.priority||filter.priority===t.priority)&&[code(p,t),t.title,t.description,t.reference,t.blocked,t.person,epicOf(p,t)?.name,milestoneOf(t)?.name,...t.area].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
  const count=Object.values(filter).filter(Boolean).length
  const reset=()=>{setFilter(clear);search('')}
  function card(t:Task){
  const n=doneChecks(t),total=t.ac.length+t.dod.length
  return <button key={t.id} className={'task '+(dragId===t.id?'drag':'')} disabled={busy} draggable={view==='board'} onClick={()=>openTask(t)} onDragStart={e=>{dragged.current=t.id;e.dataTransfer.setData('text/plain',code(p,t));e.dataTransfer.effectAllowed='move';drag(t.id)}} onDragEnd={()=>{setHover(-1);drag(0);dragged.current=0}}>
  <span className="cardtop"><span className="code">{code(p,t)}</span><span className={'prior pr'+priorities.indexOf(t.priority)} title={'Prioritas '+t.priority}><Flag size={14} fill="currentColor"/>{t.priority}</span></span>
- <strong>{t.title}</strong>
+ <span className="taskTitle"><strong>{t.title}</strong>
+ {t.epicId?<span className="taskGroup" title={milestoneOf(t)?.name}><Layers size={13}/>{epicOf(p,t)?.name}</span>:t.milestoneId&&<span className="taskGroup"><Milestone size={13}/>{milestoneOf(t)?.name}</span>}</span>
  <span className="tags">{t.area.map(a=><Tag key={a} area={a}/>)}{t.blocked&&<span className="blocked" title={t.blocked}><Ban size={12}/>Terhambat</span>}</span>
  {view==='list'&&<span className={'status s'+statuses.indexOf(t.status)}>{t.status}</span>}
  <span className="foot"><span className={total>0&&n===total?'complete':''}><ListChecks size={17}/>{n}/{total}</span>{t.due&&<span className="date"><CalendarDays size={14}/>{day(t.due)}</span>}{t.hours>0&&<span><Clock3 size={14}/>{t.hours}j</span>}<Assignee name={t.person}/></span>
@@ -180,26 +212,32 @@ export default function Page(){
  </div>
  <div className="progress"><div><div style={{width:percent+'%'}}/></div><b>{percent}%</b><span>·</span>{done} dari {p.tasks.length} tugas selesai</div>
  </section>
- <div className="toolbar"><div className="views"><button className={view==='board'?'active':''} onClick={()=>setView('board')}><Columns3 size={18}/>Papan</button><button className={view==='list'?'active':''} onClick={()=>setView('list')}><List size={19}/>Daftar</button></div>
- <div className="spacer"/><div className="finder"><Search size={17}/><input type="search" placeholder="Cari tugas..." value={query} aria-label="Cari tugas" onChange={e=>search(e.target.value)}/></div>
+ <div className="toolbar"><div className="views">
+ {([['board','Papan',Columns3],['list','Daftar',List],['epics','Epic',Layers],['milestones','Milestone',Milestone]] as const).map(([id,title,Icon])=><button key={id} aria-pressed={view===id} className={view===id?'active':''} onClick={()=>{if(view!==id&&(kind||id==='epics'||id==='milestones'))reset();setView(id);setMenu('')}}><Icon size={18}/>{title}</button>)}
+ </div>
+ <div className="spacer"/><div className="finder"><Search size={17}/><input type="search" placeholder={'Cari '+noun+'...'} value={query} aria-label={'Cari '+noun} onChange={e=>search(e.target.value)}/></div>
+ {kind?<button className="primary add" disabled={busy} onClick={()=>openDraft(draftFor(kind))}><Plus size={18}/>Tambah {noun}</button>:<>
  <div className="anchor filters"><button className={'secondary '+(count?'chosen':'')} onClick={()=>toggle('filters')}><SlidersHorizontal size={16}/>Filter{count?' ('+count+')':''}</button>
  {menu==='filters'&&<div className="menu filterpanel"><div className="row"><b>Filter tugas</b><button onClick={reset}>Atur ulang</button></div>
  {(['area','priority','person'] as const).map((f,i)=><label key={f}>{['Area','Prioritas','Penanggung jawab'][i]}<select value={filter[f]} onChange={e=>setFilter({...filter,[f]:e.target.value})}><option value="">Semua</option>{[areas,priorities,[...persons,'-']][i].map(v=><option value={v} key={v}>{v==='-'?'Belum ditugaskan':v}</option>)}</select></label>)}
+ {groups.map(k=><label key={k}>{labelFor(k)}<select value={filter[k]} onChange={e=>setFilter({...filter,[k]:e.target.value})}><option value="">Semua</option><option value="-">Tanpa {labelFor(k)}</option>{plan[k].map(m=><option value={m.id} key={m.id}>{m.name}</option>)}</select></label>)}
  <label className="checkline"><input type="checkbox" checked={filter.blocked} onChange={e=>setFilter({...filter,blocked:e.target.checked})}/>Hanya yang terhambat</label>
  <button className="primary" onClick={()=>setMenu('')}>Lihat {filtered.length} tugas</button></div>}</div>
- <button className="primary add" disabled={busy} onClick={()=>openTask(newTask(p.next))}><Plus size={18}/>Tambah tugas</button></div>
- {error&&!project&&!ticket&&<div className="error">{error}<button onClick={()=>setError('')}><X size={16}/></button></div>}
- {!filtered.length&&(query||count)?<div className="empty">Tidak ada tugas yang cocok.<button className="secondary" onClick={reset}>Hapus filter dan pencarian</button></div>:
+ <button className="primary add" disabled={busy} onClick={()=>fresh()}><Plus size={18}/>Tambah tugas</button></>}</div>
+ {!kind&&groups.some(k=>filter[k])&&<div className="planScope">{groups.map(k=>filter[k]&&<button key={k} onClick={()=>setFilter({...filter,[k]:''})}>{filter[k]==='-'?'Tanpa '+labelFor(k):labelFor(k)+' · '+(plan[k].find(m=>m.id===filter[k])?.name||'Sudah dihapus')}<X size={14}/></button>)}<span>{filtered.length} tugas</span></div>}
+ {error&&!project&&!ticket&&!draft&&<div className="error">{error}<button onClick={()=>setError('')}><X size={16}/></button></div>}
+ {kind?<Planning p={p} kind={kind} query={query} open={openDraft} focus={focus} reset={reset}/>:!filtered.length&&(query||count)?<div className="empty">Tidak ada tugas yang cocok.<button className="secondary" onClick={reset}>Hapus filter dan pencarian</button></div>:
  view==='board'?<div className="board">{statuses.map((status,i)=>{
  const group=filtered.filter(t=>t.status===status),Icon=icons[i]
  return <section className={'lane s'+i+(hover===i?' over':'')} key={status} onDragOver={e=>{if(dragged.current){e.preventDefault();setHover(i)}}} onDrop={e=>{e.preventDefault();drop(i)}}>
- <div className="lanehead"><Icon size={19} strokeWidth={2.4}/><h2>{status}</h2><span>{group.length}</span><button aria-label={'Tambah tugas di '+status} onClick={()=>openTask(newTask(p.next,status))}><Plus size={19}/></button></div>
+ <div className="lanehead"><Icon size={19} strokeWidth={2.4}/><h2>{status}</h2><span>{group.length}</span><button aria-label={'Tambah tugas di '+status} onClick={()=>fresh(status)}><Plus size={19}/></button></div>
  {group.map(card)}
- <button className="addline" onClick={()=>openTask(newTask(p.next,status))}><Plus size={16}/>Tambah tugas</button></section>
- })}</div>:<div className="list">{filtered.map(card)}{!filtered.length&&<button className="addline" onClick={()=>openTask(newTask(p.next))}>+ Tambah tugas pertama</button>}</div>}
+ <button className="addline" onClick={()=>fresh(status)}><Plus size={16}/>Tambah tugas</button></section>
+ })}</div>:<div className="list">{filtered.map(card)}{!filtered.length&&<button className="addline" onClick={()=>fresh()}>+ Tambah tugas pertama</button>}</div>}
  </main>
  {msg&&<div className="toast" role="status"><Check size={18}/>{msg}</div>}
- {ticket&&<Editor shared={sharing} original={ticket} id={code(p,ticket)} people={persons} exists={ticket.id<p.next} busy={busy} error={error} cancel={closeTicket} save={submit}/>}
+ {draft&&<PlanModal p={p} draft={draft} busy={busy} error={error} close={()=>{setDraft(null);setError('')}} save={savePlan}/>}
+ {ticket&&<Editor p={p} shared={sharing} original={ticket} id={code(p,ticket)} people={persons} exists={ticket.id<p.next} busy={busy} error={error} cancel={closeTicket} save={submit}/>}
  {project&&<Modal close={closeProject}><form className="projectform" onSubmit={async e=>{e.preventDefault()
  if(mode!=='rename'&&projects.some(x=>x.key===project.key)){setError('Kode proyek sudah digunakan. Pilih kode lain.');return}
  const list=mode==='rename'?projects.map(x=>x.key===p.key?project:x):[...projects,project]
