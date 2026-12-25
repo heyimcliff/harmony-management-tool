@@ -1,0 +1,150 @@
+"use client"
+import {useEffect,useState,useRef,type ReactNode} from 'react'
+import {Plus, X, ChevronDown, Columns3, List, Search, SlidersHorizontal, Ellipsis,Flag, CircleDashed, CircleCheck, CircleDot, UserRound, CalendarDays, ListChecks, CloudCheck, LoaderCircle, ArrowDownToLine, ArrowUpFromLine, Pencil, Check, FolderOpen, Clock3, Ban, Trash2, AlertCircle, FolderPlus, Eye, LockKeyhole} from 'lucide-react'
+import {newTask,projectSchema,workspace,type Project,type Task,areas, priorities, statuses,types,doneChecks,code,check} from './model'
+import Editor from './editor'
+const labels=['be','fe','data','ui','qa','infra','docs','product']
+export function Tag({area}:{area:Task['area'][number]}){return <span className={'tag '+labels[areas.indexOf(area)]}>{area}</span>}
+const icons=[CircleDashed,CircleDot,Eye,CircleCheck]
+const day=(v:string)=>new Date(v+'T00:00:00').toLocaleDateString('id-ID',{day:'numeric',month:'short'})
+function Assignee({name}:{name:string}){return name?<span title={name} className="avatar">{name.trim().split(/\s+/).map(x=>x[0]).join('').slice(0,2).toUpperCase()}</span>:<span className="unassigned" title="Belum ditugaskan"><UserRound size={15}/></span>}
+function saveFile(p:Project){
+ const url=URL.createObjectURL(new Blob([JSON.stringify({format:'ruang-1',project:p},null,2)],{type:'application/json'}))
+ const a=document.createElement('a');a.href=url;a.download=p.key+'-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000)
+}
+export function Modal({close,children,wide=false}:{close:()=>void,children:ReactNode,wide?:boolean}){
+ const ref=useRef<HTMLDialogElement>(null)
+ useEffect(()=>{const d=ref.current!;d.showModal();document.body.style.overflow='hidden';return()=>{d.close();document.body.style.overflow=''}},[])
+ return <dialog ref={ref} className={wide?'wide':''} onCancel={e=>{e.preventDefault();close()}} onClick={e=>{if(e.target===ref.current)close()}}><div className="modalbody">{children}</div></dialog>
+}
+type Filter={area:string,priority:string,person:string,blocked:boolean}
+const clear:Filter={area:'',priority:'',person:'',blocked:false}
+export default function Page(){
+ const [projects,setProjects]=useState<Project[]>([]),[rev,setRev]=useState(0),[key,setKey]=useState(''),[busy,setBusy]=useState(false)
+ const [msg,setMsg]=useState(''),[error,setError]=useState(''),[menu,setMenu]=useState(''),[view,setView]=useState('board')
+ const [query,search]=useState(''),[filter,setFilter]=useState(clear),[project,setProject]=useState<Project|null>(null),[mode,setMode]=useState('')
+ const [ticket,edit]=useState<Task|null>(null),[hover,setHover]=useState(-1),[dragId,drag]=useState(0)
+ const file=useRef<HTMLInputElement>(null),dragged=useRef(0)
+ const p=projects.find(x=>x.key===key)||projects[0]
+ useEffect(()=>{
+ fetch('/api/board',{cache:'no-store'}).then(async res=>{
+ if(!res.ok)throw Error(res.status===401?'Silakan masuk melalui ChatGPT untuk membuka ruang kerja ini.':'Ruang kerja belum dapat dimuat.')
+ const data=await res.json() as {projects:Project[],rev:number}
+ setProjects(workspace.parse(data.projects));setRev(data.rev);setKey(localStorage.getItem('ruang-key')||'')
+ }).catch(e=>setError(e.message.length<100?e.message:'Gagal membaca ruang kerja.'))
+ function dismiss(e:Event){if(!(e.target as HTMLElement).closest('.anchor'))setMenu('')}
+ const esc=(e:KeyboardEvent)=>{if(e.key==='Escape')setMenu('')}
+ document.addEventListener('pointerdown',dismiss);document.addEventListener('keydown',esc)
+ return()=>{document.removeEventListener('pointerdown',dismiss);document.removeEventListener('keydown',esc)}
+ },[])
+ useEffect(()=>{if(!msg)return;const t=setTimeout(()=>setMsg(''),3100);return()=>clearTimeout(t)},[msg])
+ function choose(k:string){setKey(k);localStorage.setItem('ruang-key',k);setMenu('');setFilter(clear);search('');setView('board');setError('')}
+ function toggle(m:string){setMenu(menu===m?'':m)}
+ async function persist(list:Project[],note:string){
+ if(busy)return false
+ const parsed=workspace.safeParse(list)
+ if(!parsed.success){setError('Periksa kembali isian, kode unik proyek, dan panjang teks.');return false}
+ setBusy(true);setError('')
+ try{
+ const r=await fetch('/api/board',{method:'PUT',headers:{'Content-Type':'application/json','X-Ruang':'1'},body:JSON.stringify({projects:parsed.data,rev})})
+ if(!r.ok)throw Error(r.status===409?'Ada pembaruan di perangkat lain. Salin perubahanmu lalu muat ulang.':r.status===413?'Ukuran data melebihi kapasitas ruang kerja.':'Gagal menyimpan perubahan. Silakan coba lagi.')
+ setRev((await r.json() as {rev:number}).rev);setProjects(parsed.data);setMsg(note);return true
+ }catch(e){setError(e instanceof Error?e.message:'Gagal menyimpan');return false}finally{setBusy(false)}
+ }
+ function startProject(m:string,src?:Project){
+ setError('');setMenu('');setMode(m);setProject(src||{name:'',key:'',tasks:[],next:1})
+ }
+ async function importFile(f:File){
+ try{if(f.size>1500000)throw Error()
+ const data=JSON.parse(await f.text())
+ if(data.format!=='ruang-1')throw Error()
+ const src=projectSchema.parse(data.project)
+ if(projects.some(x=>x.key===src.key)){src.key='';src.name=src.name.slice(0,145)+' (salinan)'}
+ startProject('import',src)
+ }catch{setError('Berkas tidak valid. Pilih ekspor JSON Ruang Kerja hingga 1,5 MB.')}
+ }
+ function closeProject(){if(busy)return;setProject(null);setError('')}
+ function openTask(t:Task){setError('');edit(t);setMenu('')}
+ function closeTicket(){if(!busy){edit(null);setError('')}}
+ function update(next:Project,note:string){return persist(projects.map(x=>x.key===p.key?next:x),note)}
+ async function submit(t:Task,remove=false){
+ const exists=p.tasks.some(x=>x.id===t.id)
+ if(!remove&&t.status==='Selesai'&&(t.blocked.trim()||doneChecks(t)<t.dod.length+t.ac.length)){setError('Selesaikan checklist dan hapus hambatan sebelum menandai selesai.');return}
+ const tasks=remove?p.tasks.filter(x=>x.id!==t.id):exists?p.tasks.map(x=>x.id===t.id?t:x):[t,...p.tasks]
+ if(await update({...p,tasks,next:exists?p.next:p.next+1},remove?'Tugas dihapus':exists?'Perubahan tersimpan':'Tugas dibuat')){
+ edit(null);if(!exists){setFilter(clear);search('')}
+ }
+ }
+ function drop(i:number){
+ const t=p.tasks.find(t=>t.id===dragged.current)
+ setHover(-1);drag(0);dragged.current=0
+ if(!t||t.status===statuses[i]||busy)return
+ const next={...t,status:statuses[i]}
+ if(i===3&&(t.blocked||doneChecks(t)<t.dod.length+t.ac.length)){openTask(next);return}
+ submit(next)
+ }
+ if(!p)return <div className="loading">{error?<><AlertCircle/>{error}<button className="primary" onClick={()=>location.reload()}>Muat ulang</button></>:<><LoaderCircle className="spin"/> Membuka ruang kerja…</>}</div>
+ const persons=Array.from(new Set(p.tasks.map(t=>t.person).filter(Boolean)))
+ const done=p.tasks.filter(t=>t.status==='Selesai').length,percent=Math.round(100*done/(p.tasks.length||1))
+ const filtered=p.tasks.filter(t=>(!filter.person||(t.person||'-')===filter.person)&&(!filter.area||t.area.some(a=>a===filter.area))&&(!filter.blocked||t.blocked)&&(!filter.priority||filter.priority===t.priority)&&[code(p,t),t.title,t.description,t.reference,t.blocked,t.person,...t.area].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
+ const count=Object.values(filter).filter(Boolean).length
+ const reset=()=>{setFilter(clear);search('')}
+ function card(t:Task){
+ const n=doneChecks(t),total=t.ac.length+t.dod.length
+ return <button key={t.id} className={'task '+(dragId===t.id?'drag':'')} disabled={busy} draggable={view==='board'} onClick={()=>openTask(t)} onDragStart={e=>{dragged.current=t.id;e.dataTransfer.setData('text/plain',code(p,t));e.dataTransfer.effectAllowed='move';drag(t.id)}} onDragEnd={()=>{setHover(-1);drag(0);dragged.current=0}}>
+ <span className="cardtop"><span className="code">{code(p,t)}</span><span className={'prior pr'+priorities.indexOf(t.priority)} title={'Prioritas '+t.priority}><Flag size={14} fill="currentColor"/>{t.priority}</span></span>
+ <strong>{t.title}</strong>
+ <span className="tags">{t.area.map(a=><Tag key={a} area={a}/>)}{t.blocked&&<span className="blocked" title={t.blocked}><Ban size={12}/>Terhambat</span>}</span>
+ {view==='list'&&<span className={'status s'+statuses.indexOf(t.status)}>{t.status}</span>}
+ <span className="foot"><span className={total>0&&n===total?'complete':''}><ListChecks size={17}/>{n}/{total}</span>{t.due&&<span className="date"><CalendarDays size={14}/>{day(t.due)}</span>}{t.hours>0&&<span><Clock3 size={14}/>{t.hours}j</span>}<Assignee name={t.person}/></span>
+ </button>
+ }
+ return <>
+ <header><div className="container nav"><div className="brand"><img src="/favicon.svg" alt=""/>Ruang Kerja</div><i/>
+ <div className="anchor"><button className="switch" onClick={()=>toggle('projects')}><FolderOpen size={18}/>Proyek<ChevronDown size={15}/></button>
+ {menu==='projects'&&<div className="menu projects"><b>Semua proyek</b>{projects.map(x=><button key={x.key} onClick={()=>choose(x.key)}>{x.name}{p.key===x.key&&<Check size={16}/>}</button>)}<hr/><button onClick={()=>startProject('new')}><FolderPlus size={17}/>Proyek baru</button><button onClick={()=>{setMenu('');file.current?.click()}}><ArrowUpFromLine size={17}/>Impor JSON</button></div>}</div>
+ <div className="spacer"/><span className="saved">{busy?<LoaderCircle className="spin" size={17}/>:<CloudCheck size={18}/>} {busy?'Menyimpan…':'Tersimpan'}</span>
+ <button className="secondary newproject" aria-label="Proyek baru" onClick={()=>startProject('new')}><Plus size={17}/><span>Proyek baru</span></button><div title="Tech Lead · Ruang kerja privat" className="profile">TL</div>
+ </div></header>
+ <input hidden type="file" accept=".json,application/json" ref={file} onChange={e=>{const f=e.target.files?.[0];if(f)importFile(f);e.target.value=''}}/>
+ <main className="container">
+ <section className="hero">
+ <div className="eyebrow"><LockKeyhole size={14}/>Proyek privat</div>
+ <div className="projecthead"><h1>{p.name}</h1>
+ <div className="anchor"><button aria-label="Pengaturan proyek" className="dots" onClick={()=>toggle('tools')}><Ellipsis size={23}/></button>
+ {menu==='tools'&&<div className="menu tools"><button onClick={()=>startProject('rename',p)}><Pencil size={16}/>Ubah nama proyek</button><button onClick={()=>{setMenu('');saveFile(p)}}><ArrowDownToLine size={16}/>Ekspor proyek (JSON)</button><button onClick={()=>{setMenu('');file.current?.click()}}><ArrowUpFromLine size={16}/>Impor proyek</button></div>}</div>
+ </div>
+ <div className="progress"><div><div style={{width:percent+'%'}}/></div><b>{percent}%</b><span>·</span>{done} dari {p.tasks.length} tugas selesai</div>
+ </section>
+ <div className="toolbar"><div className="views"><button className={view==='board'?'active':''} onClick={()=>setView('board')}><Columns3 size={18}/>Papan</button><button className={view==='list'?'active':''} onClick={()=>setView('list')}><List size={19}/>Daftar</button></div>
+ <div className="spacer"/><div className="finder"><Search size={17}/><input type="search" placeholder="Cari tugas..." value={query} aria-label="Cari tugas" onChange={e=>search(e.target.value)}/></div>
+ <div className="anchor filters"><button className={'secondary '+(count?'chosen':'')} onClick={()=>toggle('filters')}><SlidersHorizontal size={16}/>Filter{count?' ('+count+')':''}</button>
+ {menu==='filters'&&<div className="menu filterpanel"><div className="row"><b>Filter tugas</b><button onClick={reset}>Atur ulang</button></div>
+ {(['area','priority','person'] as const).map((f,i)=><label key={f}>{['Area','Prioritas','Penanggung jawab'][i]}<select value={filter[f]} onChange={e=>setFilter({...filter,[f]:e.target.value})}><option value="">Semua</option>{[areas,priorities,[...persons,'-']][i].map(v=><option value={v} key={v}>{v==='-'?'Belum ditugaskan':v}</option>)}</select></label>)}
+ <label className="checkline"><input type="checkbox" checked={filter.blocked} onChange={e=>setFilter({...filter,blocked:e.target.checked})}/>Hanya yang terhambat</label>
+ <button className="primary" onClick={()=>setMenu('')}>Lihat {filtered.length} tugas</button></div>}</div>
+ <button className="primary add" disabled={busy} onClick={()=>openTask(newTask(p.next))}><Plus size={18}/>Tambah tugas</button></div>
+ {error&&!project&&!ticket&&<div className="error">{error}<button onClick={()=>setError('')}><X size={16}/></button></div>}
+ {!filtered.length&&(query||count)?<div className="empty">Tidak ada tugas yang cocok.<button className="secondary" onClick={reset}>Hapus filter dan pencarian</button></div>:
+ view==='board'?<div className="board">{statuses.map((status,i)=>{
+ const group=filtered.filter(t=>t.status===status),Icon=icons[i]
+ return <section className={'lane s'+i+(hover===i?' over':'')} key={status} onDragOver={e=>{if(dragged.current){e.preventDefault();setHover(i)}}} onDrop={e=>{e.preventDefault();drop(i)}}>
+ <div className="lanehead"><Icon size={19} strokeWidth={2.4}/><h2>{status}</h2><span>{group.length}</span><button aria-label={'Tambah tugas di '+status} onClick={()=>openTask(newTask(p.next,status))}><Plus size={19}/></button></div>
+ {group.map(card)}
+ <button className="addline" onClick={()=>openTask(newTask(p.next,status))}><Plus size={16}/>Tambah tugas</button></section>
+ })}</div>:<div className="list">{filtered.map(card)}{!filtered.length&&<button className="addline" onClick={()=>openTask(newTask(p.next))}>+ Tambah tugas pertama</button>}</div>}
+ </main>
+ {msg&&<div className="toast" role="status"><Check size={18}/>{msg}</div>}
+ {ticket&&<Editor original={ticket} id={code(p,ticket)} people={persons} exists={ticket.id<p.next} busy={busy} error={error} cancel={closeTicket} save={submit}/>}
+ {project&&<Modal close={closeProject}><form className="projectform" onSubmit={async e=>{e.preventDefault()
+ if(mode!=='rename'&&projects.some(x=>x.key===project.key)){setError('Kode proyek sudah digunakan. Pilih kode lain.');return}
+ const list=mode==='rename'?projects.map(x=>x.key===p.key?project:x):[...projects,project]
+ if(await persist(list,mode==='import'?'Salinan berhasil diimpor':'Proyek disimpan')){choose(project.key);setProject(null)}
+ }}><div className="row"><h2>{mode==='new'?'Proyek baru':mode==='rename'?'Ubah nama proyek':'Impor sebagai proyek baru'}</h2><button type="button" onClick={closeProject}><X size={20}/></button></div>
+ {mode==='import'&&<p>{project.tasks.length} tugas akan disalin. Pilih kode unik untuk menjaga proyek lain tetap utuh.</p>}
+ <label>Nama proyek<input autoFocus required maxLength={160} value={project.name} placeholder="Nama proyek freelance" onChange={e=>setProject({...project,name:e.target.value})}/></label>
+ <label>Kode proyek<input required pattern="[A-Z][A-Z0-9]{1,7}" maxLength={8} disabled={mode==='rename'} value={project.key} placeholder="Misalnya WEB" onChange={e=>setProject({...project,key:e.target.value.toUpperCase()})}/></label>
+ <small>2–8 karakter, dimulai dengan huruf. Kode ini menjadi awalan nomor tugas dan tidak bisa diubah.</small>
+ {error&&<div className="error">{error}</div>}<div className="actions"><button type="button" className="secondary" onClick={closeProject}>Batal</button><button className="primary" disabled={busy||!project.name.trim()}>{mode==='new'?'Buat proyek':mode==='import'?'Impor proyek':'Simpan'}</button></div></form></Modal>}
+ </>
+}
