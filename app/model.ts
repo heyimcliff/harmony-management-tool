@@ -28,7 +28,7 @@ export type Task=z.infer<typeof taskSchema>
 const unique=(arr:unknown[])=>new Set(arr).size===arr.length
 export const projectSchema=z.object({
  key:z.string().regex(/^[A-Z][A-Z0-9]{1,7}$/),name:title,next:z.number().int().positive().max(1000000),
- tasks:z.array(taskSchema).max(1000),plan:planSchema.optional()
+ tasks:z.array(taskSchema).max(1000),plan:planSchema.optional(),briefVersion:z.literal(1).optional()
 }).refine(p=>{
  const {epics,milestones}=p.plan??{epics:[],milestones:[]}
  const e=new Set(epics.map(x=>x.id)),m=new Set(milestones.map(x=>x.id))

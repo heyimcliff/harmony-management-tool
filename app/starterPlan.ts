@@ -1,7 +1,9 @@
+import {detailTeam} from './briefs'
 import {type Project,projectSchema} from './model'
 
 // This mapping is only for the original shared board. Private and imported boards stay untouched.
-export function prepareTeam(p:Project){
+export function prepareTeam(source:Project){
+ const p=detailTeam(source)
  if(p.plan)return projectSchema.parse(p)
  const milestones=[
   ['foundation','Fondasi proyek','Aplikasi web dan API dapat dijalankan, diuji, dan ditinjau melalui pull request.'],

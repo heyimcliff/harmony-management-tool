@@ -75,3 +75,20 @@ dialog{border:0;padding:0;border-radius:19px;width:min(440px,95vw);max-height:94
 }
 @media(max-width:460px){.toolbar .views button{font-size:13px}.views button svg{height:15px;width:15px}.toolbar .secondary svg,.toolbar .finder svg{display:none}}
 @media(max-width:360px){.toolbar .add svg{display:none}}
+
+.shortcutBar,.shortcuts{display:flex;gap:17px;flex-shrink:0;padding:0 25px;border-bottom:1px solid var(--line);background:#f6faf9}
+.shortcuts button,.brief button{color:var(--green);font-size:14px}
+.shortcuts button{padding:11px 0}
+.shortcuts button:hover,.brief button:hover{text-decoration:underline}
+.brief .row{flex-wrap:wrap;gap:8px;margin-bottom:10px}
+.brief h3{margin:0}
+.briefText{line-height:1.6;font-size:16px;color:#324542;overflow-wrap:anywhere}
+.briefText p{white-space:pre-wrap}
+.briefText p+p{margin-top:12px}
+.briefText h4{color:#183c34;font-size:15px;margin:18px 0 5px}
+.briefText ol{padding-left:24px;margin:5px 0 0}
+.briefText li+li{margin-top:8px}
+.briefText li::marker{color:var(--green);font-weight:600}
+.brief textarea{width:100%;resize:vertical;line-height:1.5;font-size:16px;padding:12px;border-radius:8px;border:1px solid #cddad7;min-height:130px;field-sizing:content}
+.editor #settings{padding-top:16px;border-top:1px solid var(--line)}
+@media(max-width:520px){.shortcuts{gap:10px;padding:0 14px;justify-content:space-between}.shortcuts button{font-size:13px}.briefText{font-size:16px}.brief .row{align-items:flex-start}}
