@@ -1,6 +1,6 @@
 import {env} from 'cloudflare:workers'
 import {workspace} from '../../model'
-import {initial} from '../../seed'
+
 export const dynamic='force-dynamic'
 const send=(x:unknown,status=200)=>Response.json(x,{status,headers:{'Cache-Control':'private, no-store'}})
 function identity(r:Request){
@@ -8,11 +8,11 @@ function identity(r:Request){
 }
 export async function GET(r:Request){
  const user=identity(r)
- if(!user)return send({guest:true})
+ if(!user)return send({},401)
  const load=()=>env.DB.prepare('SELECT revision,payload FROM workspace WHERE owner_id=?').bind(user).first<{revision:number,payload:string}>()
  let data=await load()
  if(!data){
- await env.DB.prepare('INSERT OR IGNORE INTO workspace(owner_id,revision,payload) VALUES (?,1,?)').bind(user,JSON.stringify([initial])).run()
+ await env.DB.prepare('INSERT OR IGNORE INTO workspace(owner_id,revision,payload) VALUES (?,1,?)').bind(user,JSON.stringify([])).run()
  data=await load()
  }
  if(!data)return send({},503)

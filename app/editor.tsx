@@ -3,7 +3,7 @@ import {useState} from 'react'
 import {Plus, X, Trash2} from 'lucide-react'
 import {type Task,areas, priorities, statuses,types,check} from './model'
 import {Modal,Tag} from './page'
-export default function Editor({original,id,exists,people,busy,error,cancel,save}:{original:Task,id:string,exists:boolean,people:string[],busy:boolean,error:string,cancel:()=>void,save:(t:Task,remove?:boolean)=>void}){
+export default function Editor({shared,original,id,exists,people,busy,error,cancel,save}:{shared:boolean,original:Task,id:string,exists:boolean,people:string[],busy:boolean,error:string,cancel:()=>void,save:(t:Task,remove?:boolean)=>void}){
  const [t,set]=useState(original),[confirm,ask]=useState('')
  const change=(v:Partial<Task>)=>set({...t,...v})
  function close(){if(JSON.stringify(t)!==JSON.stringify(original))ask('discard');else cancel()}
@@ -18,7 +18,7 @@ export default function Editor({original,id,exists,people,busy,error,cancel,save
  const ac=clean(t.ac),dod=clean(t.dod)
  const invalid=t.status==='Selesai'&&(t.blocked.trim()||[...ac,...dod].some(x=>!x.done))
  return <Modal wide close={close}><form className="editor" onSubmit={e=>{e.preventDefault();if(!confirm&&!invalid&&t.title.trim())save({...t,person:t.person.trim(),blocked:t.blocked.trim(),ac,dod})}}>
- <div className="row top"><b>{exists?id:'Tugas baru · '+id}</b><button type="button" onClick={close} aria-label="Tutup"><X size={21}/></button></div>
+ <div className="row top"><b>{exists?id:'Tugas baru · '+id}{shared?' · Papan tim':''}</b><button type="button" onClick={close} aria-label="Tutup"><X size={21}/></button></div>
  <div className="scroll"><label>Judul tugas<input className="big" required autoFocus={!exists} maxLength={160} value={t.title} placeholder="Apa yang perlu dikerjakan?" onChange={e=>change({title:e.target.value})}/></label>
  <div className="grid3">{(['status','priority','type'] as const).map((k,i)=><label key={k}>{['Status','Prioritas','Jenis'][i]}<select value={t[k]} onChange={e=>change({[k]:e.target.value})}>{[statuses,priorities,types][i].map(v=><option key={v}>{v}</option>)}</select></label>)}</div>
  <section><h3>Area pekerjaan</h3><div className="tags">{areas.map(a=><button key={a} className={'option '+(t.area.includes(a)?'picked':'')} type="button" aria-pressed={t.area.includes(a)} onClick={()=>change({area:t.area.includes(a)?t.area.length>1?t.area.filter(x=>x!==a):t.area:[...t.area,a]})}><Tag area={a}/></button>)}</div></section>
@@ -32,6 +32,6 @@ export default function Editor({original,id,exists,people,busy,error,cancel,save
  </div>
  {confirm?<div className="bar"><b>{confirm==='delete'?'Hapus tugas ini secara permanen?':'Buang perubahan yang belum disimpan?'}</b><div className="actions"><button className="secondary" type="button" onClick={()=>ask('')}>Kembali</button><button className="primary danger" type="button" disabled={busy} onClick={()=>confirm==='delete'?save(original,true):cancel()}>{confirm==='delete'?'Hapus tugas':'Buang perubahan'}</button></div></div>:
  <div className="bar">{(invalid||error)&&<div className="error" role="alert">{invalid?'Tuntaskan checklist dan kosongkan hambatan sebelum menandai selesai.':error}</div>}
- <div className="actions">{exists&&<button type="button" className="delete" onClick={()=>ask('delete')}><Trash2 size={16}/>Hapus</button>}<button className="secondary" type="button" onClick={close}>Batal</button><button className="primary" disabled={busy||!!invalid||!t.title.trim()}>{busy?'Menyimpan…':exists?'Simpan perubahan':'Buat tugas'}</button></div></div>}
+ <div className="actions">{exists&&!shared&&<button type="button" className="delete" onClick={()=>ask('delete')}><Trash2 size={16}/>Hapus</button>}<button className="secondary" type="button" onClick={close}>Batal</button><button className="primary" disabled={busy||!!invalid||!t.title.trim()}>{busy?'Menyimpan…':exists?'Simpan perubahan':'Buat tugas'}</button></div></div>}
  </form></Modal>
 }

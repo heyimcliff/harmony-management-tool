@@ -1,3 +1,4 @@
+import { localAuth } from "./scripts/vite/local-auth";
 import vinext from "vinext";
 import { defineConfig } from "vite";
 import { readExecutionProfile } from "./scripts/execution-profile.mjs";
@@ -38,6 +39,7 @@ export default defineConfig(async () => {
     plugins: [
       vinext(),
       sites({ portable: !managedLinux }),
+      !managedLinux && localAuth(),
       cloudflare({
         viteEnvironment: { name: "rsc", childEnvironments: ["ssr"] },
         inspectorPort: false,
