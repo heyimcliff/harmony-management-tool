@@ -3,6 +3,7 @@ import {applySprint,sprintOperation,withoutTask} from './sprints'
 import {applyPlan,planningSchema} from './planning'
 import {prepareTeam} from './starterPlan'
 import {initial} from './seed'
+import {projectImportExportEnabled} from './features'
 import {workspaceAccess} from './access'
 import {type Project, taskSchema,projectSchema} from './model'
 
@@ -18,6 +19,7 @@ const read=(db:D1Database)=>db.prepare("SELECT revision,payload FROM team_board 
 const snapshot=(row:{revision:number,payload:string})=>({rev:row.revision,project:prepareTeam(JSON.parse(row.payload) as Project)})
 
 export async function exportTeam(env:Cloudflare.Env, request:Request){
+ if(!projectImportExportEnabled)return send({},404)
  const access=await workspaceAccess(env,request)
  if(!access)return send({},401)
  if(!access.canManageProjects)return send({},403)

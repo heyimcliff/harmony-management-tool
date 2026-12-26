@@ -28,5 +28,5 @@ export function saveGuest(projects:Project[],rev:number){
  if((saved?JSON.parse(saved).rev:0)!==rev)return false
  localStorage.setItem(storageKey,JSON.stringify({projects,rev:rev+1}))
  return true
- }catch{throw Error('Penyimpanan browser tidak tersedia atau penuh. Ekspor proyek sebelum membersihkan data.')}
+ }catch{throw Error('Penyimpanan browser tidak tersedia atau penuh. Salin perubahan sebelum menutup tab.')}
 }

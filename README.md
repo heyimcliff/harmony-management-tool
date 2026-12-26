@@ -2,7 +2,7 @@
 
 ## Project access
 
-Keep the Site invite-only. Invited viewers can collaborate on the IK-TB board. Only the owner can export projects, open the private workspace, create or import projects, or use browser-local mode. Existing private records remain in storage.
+Keep the Site invite-only. Invited viewers can collaborate on the IK-TB board. Only the owner can open the private workspace, create projects, or use browser-local mode. Project JSON import and export are disabled by the shared flag in `app/features.ts`. Existing private records remain in storage.
 
 Set the server secret `HARMONY_OWNER_EMAIL` to the Site owner's account email before deployment. On the first matching authenticated visit, Harmony binds the Site-scoped user ID in `workspace_owner`. Later checks use that ID. Changing the secret alone does not transfer ownership. Without a match, the visitor has team-only access. Test with `node --experimental-strip-types --test tests/access.test.mjs`.
 

@@ -3,6 +3,7 @@ import {useEffect,useState,useRef,type ReactNode} from 'react'
 import {CopyId} from './blockers'
 import {Ban,Plus, X, ChevronDown, Columns3, List, Search, SlidersHorizontal, Ellipsis,Flag, CircleDashed, CircleCheck, CircleDot, UserRound, FlaskConical, CloudCheck, LoaderCircle, ArrowDownToLine, ArrowUpFromLine, Pencil, Check, FolderOpen, AlertCircle, FolderPlus, Eye, LockKeyhole} from 'lucide-react'
 import {newTask,projectSchema,workspace,type Project,type Task,areas, priorities, statuses,persons,code,blockerText} from './model'
+import {projectImportExportEnabled} from './features'
 import {loadGuest,saveGuest} from './guest'
 import {type Kind} from './model'
 import {applyPlan,blankPlan,epicOf,labelFor,targetOf,type Operation} from './planning'
@@ -40,6 +41,7 @@ export default function Page(){
  const [canManageProjects,setCanManageProjects]=useState(false)
  const [ready,setReady]=useState(false)
  const [offline,setOffline]=useState(false)
+ const canTransferProjects=canManageProjects && projectImportExportEnabled
  const sharing=key==='@team'&&!guest
  const selected=sharing?team?.project:projects.find(x=>x.key===key)
  const applyTeam=(data:{project:Project,rev:number})=>setTeam(t=>!t||t.rev<data.rev?{project:projectSchema.parse(data.project),rev:data.rev}:t)
@@ -142,7 +144,7 @@ export default function Page(){
  setError('');setMenu('');setMode(m);setProject(src||{name:'',key:'',tasks:[],next:1})
  }
  async function importFile(f:File){
- if(!canManageProjects)return
+ if(!canTransferProjects)return
  try{if(f.size>1500000)throw Error()
  const data=JSON.parse(await f.text())
  if(data.format!=='ruang-1')throw Error()
@@ -168,20 +170,20 @@ export default function Page(){
  const navigation=<>
  <header><div className="container nav"><button className="brand" aria-label="Harmony home" disabled={busy} onClick={()=>choose('')}><img src={brandIcon} alt=""/>Harmony</button><i/>
  {canManageProjects?<div className="anchor"><button disabled={busy} className="switch" onClick={()=>toggle('projects')}><FolderOpen size={18}/>Projects<ChevronDown size={15}/></button>
- {menu==='projects'&&<div className="menu projects">{key&&<><button onClick={()=>choose('')}><FolderOpen size={16}/>All projects</button><hr/></>}{!guest&&<><b>Team board</b><button onClick={()=>choose('@team')}><Users size={16}/>{teamBoard.name}{sharing&&<Check size={16}/>}</button><hr/></>}<b>{guest?'Browser projects':'Private projects'}</b>{projects.map(x=><button key={x.key} onClick={()=>choose(x.key)}>{x.name}{x.key==='IKTB'&&!guest?' (private)':''}{!sharing&&key===x.key&&<Check size={16}/>}</button>)}<hr/>{!guest&&<a className="localLink" href="/?mode=tamu"><Monitor size={16}/>Local projects</a>}<button onClick={()=>startProject('new')}><FolderPlus size={17}/>New project</button><button onClick={()=>{setMenu('');file.current?.click()}}><ArrowUpFromLine size={17}/>Import JSON</button></div>}</div>:
+ {menu==='projects'&&<div className="menu projects">{key&&<><button onClick={()=>choose('')}><FolderOpen size={16}/>All projects</button><hr/></>}{!guest&&<><b>Team board</b><button onClick={()=>choose('@team')}><Users size={16}/>{teamBoard.name}{sharing&&<Check size={16}/>}</button><hr/></>}<b>{guest?'Browser projects':'Private projects'}</b>{projects.map(x=><button key={x.key} onClick={()=>choose(x.key)}>{x.name}{x.key==='IKTB'&&!guest?' (private)':''}{!sharing&&key===x.key&&<Check size={16}/>}</button>)}<hr/>{!guest&&<a className="localLink" href="/?mode=tamu"><Monitor size={16}/>Local projects</a>}<button onClick={()=>startProject('new')}><FolderPlus size={17}/>New project</button>{canTransferProjects&&<button onClick={()=>{setMenu('');file.current?.click()}}><ArrowUpFromLine size={17}/>Import JSON</button>}</div>}</div>:
  <button className="switch" disabled={busy} onClick={()=>choose('')}><FolderOpen size={18}/>Projects</button>}
  <div className="spacer"/>{(key||guest||busy)&&<span className="saved">{guest?<><Monitor size={17}/>{memory?'Temporary session':'Saved in this browser'}</>:busy?<LoaderCircle className="spin" size={17}/>:<CloudCheck size={18}/>} {!guest&&(busy?'Saving…':sharing?(offline?'Sync paused':'Synced'):'Saved')}</span>}
  {canManageProjects&&<button className="secondary newproject" aria-label="New project" onClick={()=>startProject('new')}><Plus size={17}/><span>New project</span></button>}
  {guest?<a className="signin" href="/" title="Return to workspace">Workspace</a>:<div title={sharing||!canManageProjects?"Shared with invited members":"Private projects"} className="profile">{sharing||!canManageProjects?<Users size={18}/>:<UserRound size={18}/>}</div>}
  </div></header>
- {canManageProjects&&<input hidden type="file" accept=".json,application/json" ref={file} onChange={e=>{const f=e.target.files?.[0];if(f)importFile(f);e.target.value=''}}/>}
+ {canTransferProjects&&<input hidden type="file" accept=".json,application/json" ref={file} onChange={e=>{const f=e.target.files?.[0];if(f)importFile(f);e.target.value=''}}/>}
  </>
 
  if(!ready||(key&&!selected))return <div className="loading" role="status">{error?<><AlertCircle/>{error}{ready?<button className="primary" onClick={()=>choose('')}>Back to projects</button>:<button className="primary" onClick={()=>location.reload()}>Reload</button>}</>:<><LoaderCircle className="spin"/> {ready?'Opening project…':'Loading projects…'}</>}</div>
  if(!selected)return <>
   {navigation}
   <main className="container">
-   {guest&&memory&&<div role="status" className="error">Browser storage is disabled. Export your project before closing or reloading this tab.</div>}
+   {guest&&memory&&<div role="status" className="error">Browser storage is disabled. Closing or reloading this tab will discard your changes.</div>}
    {error&&!project&&<div role="alert" className="error">{error}<button aria-label="Dismiss" onClick={()=>setError('')}><X size={16}/></button></div>}
    <ProjectDirectory projects={projects} guest={guest} choose={choose} create={canManageProjects?()=>startProject('new'):undefined}/>
   </main>
@@ -214,7 +216,7 @@ export default function Page(){
   }catch(e){setError(e instanceof Error?e.message:'Could not save this sprint.')}finally{setBusy(false)}
  }
  async function exportProject(){
-  if(!canManageProjects)return
+  if(!canTransferProjects)return
   setMenu('')
   try{
    let file:Blob
@@ -312,18 +314,20 @@ export default function Page(){
  return <>
  {navigation}
  <main className="container">
- {guest&&memory&&<div role="status" className="error">Browser storage is disabled. Export your project before closing or reloading this tab.</div>}
+ {guest&&memory&&<div role="status" className="error">Browser storage is disabled. Closing or reloading this tab will discard your changes.</div>}
  {sharing&&offline&&<div className="error" role="alert">Sync paused. The board will retry automatically.</div>}
  <section className="hero">
  <Landscape/>
  <div className="eyebrow">{inSprint&&<>{p.name} · </>}{guest?<><Monitor size={15}/>{memory?'Guest · Temporary session':'Guest · This browser only'}</>:sharing?<><Users size={16}/>{inSprint?(current?.shared?'Shared sprint':'Private sprint'):'Team board · Invite only'}</>:<><LockKeyhole size={14}/>Private project</>}</div>
  <div className="projecthead"><h1>{inSprint?current?.name:p.name}</h1>
- {canManageProjects&&<div className="anchor">
+ {canManageProjects&&(!sharing||canTransferProjects)&&<div className="anchor">
   <button aria-label="Project settings" className="dots" onClick={()=>toggle('tools')}><Ellipsis size={23}/></button>
   {menu==='tools'&&<div className="menu tools">
    {!sharing&&<button onClick={()=>startProject('rename',p)}><Pencil size={16}/>Rename project</button>}
-   <button onClick={exportProject}><ArrowDownToLine size={16}/>Export project (JSON)</button>
-   <button onClick={()=>{setMenu('');file.current?.click()}}><ArrowUpFromLine size={16}/>{sharing?'Import as private project':'Import project'}</button>
+   {canTransferProjects&&<>
+    <button onClick={exportProject}><ArrowDownToLine size={16}/>Export project (JSON)</button>
+    <button onClick={()=>{setMenu('');file.current?.click()}}><ArrowUpFromLine size={16}/>{sharing?'Import as private project':'Import project'}</button>
+   </>}
   </div>}
  </div>}
  </div>

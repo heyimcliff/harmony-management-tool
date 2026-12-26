@@ -36,6 +36,11 @@ function fixture(t){
  }
 }
 
+test('disabled project export returns no project for any role',async t=>{
+ const api=fixture(t)
+ for(const user of [null,'member','owner'])assert.deepEqual(await api(user,null,404,true),{})
+})
+
 test('no shared sprint means no tasks or planning data',async t=>{
  const api=fixture(t)
  await api(null,null,401)
@@ -43,7 +48,6 @@ test('no shared sprint means no tasks or planning data',async t=>{
  assert.deepEqual(guest.project.tasks,[])
  assert.equal(guest.project.plan,undefined)
  assert.equal(guest.project.next,1)
- await api('member',null,403,true)
  await api('member',{sprint:create,rev:5},403)
  await api('owner',{sprint:{...create,sprint:{...sprint,shared:false}},rev:5})
  assert.deepEqual((await api('member')).project.sprints,[])
