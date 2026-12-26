@@ -36,6 +36,7 @@ export default function Page(){
  const file=useRef<HTMLInputElement>(null),dragged=useRef(0)
  const [draft,setDraft]=useState<Draft|null>(null)
  const [team,setTeam]=useState<{project:Project,rev:number}|null>(null)
+ const [canManageProjects,setCanManageProjects]=useState(false)
  const [ready,setReady]=useState(false)
  const [offline,setOffline]=useState(false)
  const sharing=key==='@team'&&!guest
@@ -73,7 +74,18 @@ export default function Page(){
  }catch{setError('Could not read local data. Back up your browser data before clearing site storage.')}
  }
  async function open(){
- if(new URLSearchParams(location.search).get('mode')==='tamu'){openLocal();return}
+ const response=await fetch('/api/access',{cache:'no-store',redirect:'manual'})
+ if(!response.ok)throw Error()
+ const access=await response.json() as {canManageProjects:boolean}
+ if(!active)return
+ const local=new URLSearchParams(location.search).get('mode')==='tamu'
+ if(access.canManageProjects!==true){
+  if(local)window.history.replaceState(window.history.state,'','/')
+  setReady(true)
+  return
+ }
+ setCanManageProjects(true)
+ if(local){openLocal();return}
  const personal=await fetch('/api/board',{cache:'no-store',redirect:'manual'})
  if(!active)return
  if(!personal.ok)throw Error()
@@ -90,7 +102,7 @@ export default function Page(){
  useEffect(()=>{if(!msg)return;const t=setTimeout(()=>setMsg(''),3100);return()=>clearTimeout(t)},[msg])
  // The shared URL always opens the directory. Selection only lives in this tab.
  function choose(k:string){
-  if(busy)return
+  if(busy||(!canManageProjects&&k!==''&&k!=='@team'))return
   if(k!==key){setTeam(null);setOffline(false);window.scrollTo(0,0)}
   setKey(k);setMenu('');setFilter(clear);search('');setView('board');setError('')
  }
@@ -110,7 +122,7 @@ export default function Page(){
  },[sharing])
  function toggle(m:string){setMenu(menu===m?'':m)}
  async function persist(list:Project[],note:string){
- if(busy)return false
+ if(!canManageProjects||busy)return false
  const parsed=workspace.safeParse(list)
  if(!parsed.success){setError('Check the project code, field values and text lengths.');return false}
  setBusy(true);setError('')
@@ -125,9 +137,11 @@ export default function Page(){
  }catch(e){setError(e instanceof Error?e.message:'Could not save');return false}finally{setBusy(false)}
  }
  function startProject(m:string,src?:Project){
+ if(!canManageProjects)return
  setError('');setMenu('');setMode(m);setProject(src||{name:'',key:'',tasks:[],next:1})
  }
  async function importFile(f:File){
+ if(!canManageProjects)return
  try{if(f.size>1500000)throw Error()
  const data=JSON.parse(await f.text())
  if(data.format!=='ruang-1')throw Error()
@@ -139,7 +153,7 @@ export default function Page(){
  function closeProject(){if(busy)return;setProject(null);setError('')}
  function openTask(t:Task){setError('');edit(t);setMenu('')}
  function closeTicket(){if(!busy){edit(null);setError('')}}
- const projectDialog=project&&<Modal close={closeProject}><form className="projectform" onSubmit={async e=>{e.preventDefault()
+ const projectDialog=canManageProjects&&project&&<Modal close={closeProject}><form className="projectform" onSubmit={async e=>{e.preventDefault()
  if(mode!=='rename'&&projects.some(x=>x.key===project.key)){setError('That project key is taken. Choose another.');return}
  const list=mode==='rename'?projects.map(x=>x.key===key?project:x):[...projects,project]
  if(await persist(list,mode==='import'?'Copy imported':'Project saved')){choose(project.key);setProject(null)}
@@ -152,12 +166,14 @@ export default function Page(){
  {error&&<div className="error">{error}</div>}<div className="actions"><button type="button" className="secondary" onClick={closeProject}>Cancel</button><button className="primary" disabled={busy||!project.name.trim()}>{mode==='new'?'Create project':mode==='import'?'Import project':'Save'}</button></div></form></Modal>
  const navigation=<>
  <header><div className="container nav"><button className="brand" aria-label="Harmony home" disabled={busy} onClick={()=>choose('')}><img src={brandIcon} alt=""/>Harmony</button><i/>
- <div className="anchor"><button disabled={busy} className="switch" onClick={()=>toggle('projects')}><FolderOpen size={18}/>Projects<ChevronDown size={15}/></button>
- {menu==='projects'&&<div className="menu projects">{key&&<><button onClick={()=>choose('')}><FolderOpen size={16}/>All projects</button><hr/></>}{!guest&&<><b>Team board</b><button onClick={()=>choose('@team')}><Users size={16}/>{teamBoard.name}{sharing&&<Check size={16}/>}</button><hr/></>}<b>{guest?'Browser projects':'Private projects'}</b>{projects.map(x=><button key={x.key} onClick={()=>choose(x.key)}>{x.name}{x.key==='IKTB'&&!guest?' (private)':''}{!sharing&&key===x.key&&<Check size={16}/>}</button>)}<hr/>{!guest&&<a className="localLink" href="/?mode=tamu"><Monitor size={16}/>Local projects</a>}<button onClick={()=>startProject('new')}><FolderPlus size={17}/>New project</button><button onClick={()=>{setMenu('');file.current?.click()}}><ArrowUpFromLine size={17}/>Import JSON</button></div>}</div>
+ {canManageProjects?<div className="anchor"><button disabled={busy} className="switch" onClick={()=>toggle('projects')}><FolderOpen size={18}/>Projects<ChevronDown size={15}/></button>
+ {menu==='projects'&&<div className="menu projects">{key&&<><button onClick={()=>choose('')}><FolderOpen size={16}/>All projects</button><hr/></>}{!guest&&<><b>Team board</b><button onClick={()=>choose('@team')}><Users size={16}/>{teamBoard.name}{sharing&&<Check size={16}/>}</button><hr/></>}<b>{guest?'Browser projects':'Private projects'}</b>{projects.map(x=><button key={x.key} onClick={()=>choose(x.key)}>{x.name}{x.key==='IKTB'&&!guest?' (private)':''}{!sharing&&key===x.key&&<Check size={16}/>}</button>)}<hr/>{!guest&&<a className="localLink" href="/?mode=tamu"><Monitor size={16}/>Local projects</a>}<button onClick={()=>startProject('new')}><FolderPlus size={17}/>New project</button><button onClick={()=>{setMenu('');file.current?.click()}}><ArrowUpFromLine size={17}/>Import JSON</button></div>}</div>:
+ <button className="switch" disabled={busy} onClick={()=>choose('')}><FolderOpen size={18}/>Projects</button>}
  <div className="spacer"/>{(key||guest||busy)&&<span className="saved">{guest?<><Monitor size={17}/>{memory?'Temporary session':'Saved in this browser'}</>:busy?<LoaderCircle className="spin" size={17}/>:<CloudCheck size={18}/>} {!guest&&(busy?'Saving…':sharing?(offline?'Sync paused':'Synced'):'Saved')}</span>}
- <button className="secondary newproject" aria-label="New project" onClick={()=>startProject('new')}><Plus size={17}/><span>New project</span></button>{guest?<a className="signin" href="/" title="Return to workspace">Workspace</a>:<div title={sharing?"Shared with invited members":"Private projects"} className="profile">{sharing?<Users size={18}/>:<UserRound size={18}/>}</div>}
+ {canManageProjects&&<button className="secondary newproject" aria-label="New project" onClick={()=>startProject('new')}><Plus size={17}/><span>New project</span></button>}
+ {guest?<a className="signin" href="/" title="Return to workspace">Workspace</a>:<div title={sharing||!canManageProjects?"Shared with invited members":"Private projects"} className="profile">{sharing||!canManageProjects?<Users size={18}/>:<UserRound size={18}/>}</div>}
  </div></header>
- <input hidden type="file" accept=".json,application/json" ref={file} onChange={e=>{const f=e.target.files?.[0];if(f)importFile(f);e.target.value=''}}/>
+ {canManageProjects&&<input hidden type="file" accept=".json,application/json" ref={file} onChange={e=>{const f=e.target.files?.[0];if(f)importFile(f);e.target.value=''}}/>}
  </>
 
  if(!ready||(key&&!selected))return <div className="loading" role="status">{error?<><AlertCircle/>{error}{ready?<button className="primary" onClick={()=>choose('')}>Back to projects</button>:<button className="primary" onClick={()=>location.reload()}>Reload</button>}</>:<><LoaderCircle className="spin"/> {ready?'Opening project…':'Loading projects…'}</>}</div>
@@ -166,7 +182,7 @@ export default function Page(){
   <main className="container">
    {guest&&memory&&<div role="status" className="error">Browser storage is disabled. Export your project before closing or reloading this tab.</div>}
    {error&&!project&&<div role="alert" className="error">{error}<button aria-label="Dismiss" onClick={()=>setError('')}><X size={16}/></button></div>}
-   <ProjectDirectory projects={projects} guest={guest} choose={choose} create={()=>startProject('new')}/>
+   <ProjectDirectory projects={projects} guest={guest} choose={choose} create={canManageProjects?()=>startProject('new'):undefined}/>
   </main>
   {projectDialog}
  </>
@@ -255,7 +271,7 @@ export default function Page(){
  <div className="eyebrow">{guest?<><Monitor size={15}/>{memory?'Guest · Temporary session':'Guest · This browser only'}</>:sharing?<><Users size={16}/>Team board · Invite only</>:<><LockKeyhole size={14}/>Private project</>}</div>
  <div className="projecthead"><h1>{p.name}</h1>
  <div className="anchor"><button aria-label="Project settings" className="dots" onClick={()=>toggle('tools')}><Ellipsis size={23}/></button>
- {menu==='tools'&&<div className="menu tools">{!sharing&&<button onClick={()=>startProject('rename',p)}><Pencil size={16}/>Rename project</button>}<button onClick={()=>{setMenu('');saveFile(p)}}><ArrowDownToLine size={16}/>Export project (JSON)</button><button onClick={()=>{setMenu('');file.current?.click()}}><ArrowUpFromLine size={16}/>{sharing?'Import as private project':'Import project'}</button></div>}</div>
+ {menu==='tools'&&<div className="menu tools">{!sharing&&<button onClick={()=>startProject('rename',p)}><Pencil size={16}/>Rename project</button>}<button onClick={()=>{setMenu('');saveFile(p)}}><ArrowDownToLine size={16}/>Export project (JSON)</button>{canManageProjects&&<button onClick={()=>{setMenu('');file.current?.click()}}><ArrowUpFromLine size={16}/>{sharing?'Import as private project':'Import project'}</button>}</div>}</div>
  </div>
  <div className="progress"><div><div style={{width:percent+'%'}}/></div><b>{percent}%</b><span>·</span>{done} of {p.tasks.length} {p.tasks.length===1?'task':'tasks'} complete</div>
  </section>

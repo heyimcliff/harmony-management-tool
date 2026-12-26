@@ -8,7 +8,7 @@ type DirectoryProps = {
   projects: Project[]
   guest: boolean
   choose: (key: string) => void
-  create: () => void
+  create?: () => void
 }
 
 export function ProjectDirectory({ projects, guest, choose, create }: DirectoryProps) {
@@ -38,7 +38,7 @@ export function ProjectDirectory({ projects, guest, choose, create }: DirectoryP
         <h2>Shared projects</h2>
         {entry(teamBoard, true)}
       </section>}
-      <section className="directoryGroup">
+      {create && <section className="directoryGroup">
         <h2>{guest ? 'Local projects' : 'Private projects'}</h2>
         {projects.map(item => entry(item))}
         {!projects.length && (
@@ -46,7 +46,7 @@ export function ProjectDirectory({ projects, guest, choose, create }: DirectoryP
             <Plus size={18} /> {guest ? 'Create a local project' : 'Create a private project'}
           </button>
         )}
-      </section>
+      </section>}
     </div>
   )
 }
