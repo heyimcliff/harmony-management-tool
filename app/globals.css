@@ -437,3 +437,30 @@ dialog{background:var(--color-surface);border:0;padding:0;border-radius:19px;wid
 .lane.s5 .lanehead span{background:var(--status-complete);color:var(--color-on-primary)}
 .assign input[type=search],.brief textarea{background:var(--color-surface)}
 @media(max-width:760px){.brand img{width:33px}.brand{font-size:21px}}
+
+/* Project directory */
+.nav .brand:hover{color:var(--color-on-primary)}
+.directory{max-width:1060px;margin:0 auto 4rem}
+.directory .hero{margin:2rem 0;gap:8px}
+.directory h1{font-size:clamp(2rem,3.2vw,2.6rem);letter-spacing:-.045em;line-height:1.1}
+.directory .hero p{color:var(--color-heading);line-height:1.5;max-width:55%}
+.directoryGroup{display:grid;gap:12px;margin-bottom:2rem}
+.directoryGroup h2{font-size:1.125rem;letter-spacing:-.035em;margin-bottom:3px}
+.projectEntry,.emptyProject{display:flex;width:100%;border-radius:14px;padding:21px 24px;border:1px solid var(--color-border)}
+.projectEntry{gap:16px;justify-content:flex-start;text-align:left;background:var(--color-surface);box-shadow:0 2px 6px var(--shadow-subtle)}
+.entryIcon{display:grid;place-items:center;width:48px;height:48px;border-radius:14px;flex-shrink:0;background:var(--color-lane);color:var(--color-link)}
+.entryTitle{display:grid;gap:5px;min-width:0}
+.entryTitle strong{font-size:1.125rem;letter-spacing:-.025em;overflow-wrap:anywhere}
+.entryTitle span{font-weight:450;color:var(--color-muted);font-size:.875rem}
+.entryAction{display:flex;align-items:center;gap:8px;flex-shrink:0;color:var(--color-link);margin-left:auto}
+.emptyProject{border-style:dashed;border-color:var(--color-border-strong);color:var(--color-link);min-height:76px}
+.emptyProject:hover,.projectEntry:hover{border-color:var(--color-primary);background:var(--color-tint)}
+@media(max-width:760px){
+ .directory .hero{padding:22px 18px;margin:18px 0 24px}
+ .directory .hero p{font-size:.9375rem;max-width:60%}
+ .directoryGroup{margin-bottom:24px}
+ .projectEntry{gap:12px;padding:18px 14px}
+ .entryIcon{width:40px;height:40px;border-radius:11px}
+ .entryTitle strong{font-size:1.0625rem}
+ .entryAction{font-size:0;gap:0}
+}
