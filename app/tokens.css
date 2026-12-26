@@ -1,0 +1,84 @@
+/* Edit the four brand swatches in palette.ts. Components use roles, not swatches. */
+:root {
+  /* Surfaces and type */
+  --color-background: var(--palette-50);
+  --color-surface: #fff;
+  --color-primary: var(--palette-600);
+  --color-on-primary: var(--color-surface);
+  --color-accent: var(--palette-400);
+  --color-secondary: var(--palette-200);
+  --color-ink: #111b2b;
+  --color-text: color-mix(in srgb, var(--color-primary) 22%, var(--color-ink));
+  --color-heading: color-mix(in srgb, var(--color-primary) 36%, var(--color-ink));
+  --color-muted: color-mix(in srgb, var(--color-text) 71%, var(--color-surface));
+  --color-lane: color-mix(in srgb, var(--color-primary) 6%, var(--color-background));
+  --color-count: color-mix(in srgb, var(--color-primary) 13%, var(--color-background));
+  --color-border: color-mix(in srgb, var(--color-heading) 16%, var(--color-background));
+  --color-border-strong: color-mix(in srgb, var(--color-heading) 45%, var(--color-background));
+
+  /* Navigation, controls and interaction */
+  --color-nav: var(--color-primary);
+  --color-nav-line: color-mix(in srgb, var(--color-on-primary) 38%, transparent);
+  --color-nav-button: color-mix(in srgb, var(--color-primary) 84%, var(--color-ink));
+  --color-nav-active: var(--color-secondary);
+  --color-primary-hover: color-mix(in srgb, var(--color-primary) 79%, var(--color-ink));
+  --color-link: color-mix(in srgb, var(--color-primary) 74%, var(--color-ink));
+  --color-focus: var(--color-link);
+  --color-focus-halo: color-mix(in srgb, var(--color-primary) 16%, transparent);
+  --color-selected: color-mix(in srgb, var(--color-secondary) 55%, var(--color-background));
+  --color-track: color-mix(in srgb, var(--color-heading) 20%, var(--color-background));
+  --color-progress: var(--color-primary);
+  --color-avatar: var(--color-secondary);
+
+  /* Status and priority. Reserve a contrasting signal for blockers and errors. */
+  --color-danger: #ab2947;
+  --color-danger-hover: color-mix(in srgb, var(--color-danger) 78%, var(--color-ink));
+  --color-danger-soft: color-mix(in srgb, var(--color-danger) 6%, var(--color-surface));
+  --color-danger-chip: color-mix(in srgb, var(--color-danger) 13%, var(--color-surface));
+  --color-danger-line: color-mix(in srgb, var(--color-danger) 45%, var(--color-surface));
+  --status-todo: var(--color-muted);
+  --status-active: var(--color-link);
+  --status-review: var(--color-heading);
+  --status-test: color-mix(in srgb, var(--color-accent) 32%, var(--color-ink));
+  --status-blocked: var(--color-danger-hover);
+  --status-complete: var(--color-heading);
+  --priority-high: var(--color-danger);
+  --priority-medium: var(--color-heading);
+  --priority-low: var(--color-muted);
+
+  /* Workstream badges */
+  --tag-be: color-mix(in srgb, var(--color-primary) 15%, var(--color-surface));
+  --tag-fe: color-mix(in srgb, var(--color-accent) 34%, var(--color-surface));
+  --tag-data: var(--color-secondary);
+  --tag-ui: color-mix(in srgb, var(--color-primary) 12%, var(--color-secondary));
+  --tag-qa: var(--color-selected);
+  --tag-infra: var(--color-count);
+  --tag-docs: color-mix(in srgb, var(--color-muted) 12%, var(--color-surface));
+  --tag-product: color-mix(in srgb, var(--color-accent) 17%, var(--color-background));
+
+  /* Depth */
+  --shadow-subtle: color-mix(in srgb, var(--color-heading) 6%, transparent);
+  --shadow-floating: color-mix(in srgb, var(--color-heading) 15%, transparent);
+  --shadow-modal: color-mix(in srgb, var(--color-heading) 22%, transparent);
+  --color-backdrop: color-mix(in srgb, var(--color-text) 46%, transparent);
+
+  /* Landscape and mobile overlay */
+  --art-haze: color-mix(in srgb, var(--color-secondary) 52%, var(--color-background));
+  --art-sky: var(--color-secondary);
+  --art-horizon: var(--color-accent);
+  --art-light: var(--color-surface);
+  --art-ridge: color-mix(in srgb, var(--color-primary) 15%, var(--color-accent));
+  --art-mid: color-mix(in srgb, var(--color-primary) 36%, var(--color-accent));
+  --art-shade: color-mix(in srgb, var(--color-primary) 58%, var(--color-accent));
+  --art-slope: var(--art-sky);
+  --art-valley: color-mix(in srgb, var(--color-primary) 65%, var(--color-accent));
+  --art-river: var(--color-background);
+  --art-near: color-mix(in srgb, var(--color-primary) 78%, var(--color-accent));
+  --art-pine: var(--color-primary);
+  --art-forest: var(--color-primary-hover);
+  --art-hill: var(--color-link);
+  --art-foreground: var(--color-heading);
+  --art-veil: color-mix(in srgb, var(--art-haze) 80%, transparent);
+  --art-panel: color-mix(in srgb, var(--color-background) 87%, transparent);
+  --art-control: color-mix(in srgb, var(--color-background) 68%, transparent);
+}
