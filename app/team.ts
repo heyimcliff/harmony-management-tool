@@ -2,6 +2,7 @@ import {z} from 'zod'
 import {applyPlan,planningSchema} from './planning'
 import {prepareTeam} from './starterPlan'
 import {initial} from './seed'
+import {workspaceAccess} from './access'
 import {type Project, taskSchema,projectSchema} from './model'
 
 // Sites enforces the invitation list. Only use on an invitation-only Site.
@@ -13,6 +14,18 @@ const change=z.union([
 ])
 const read=(db:D1Database)=>db.prepare("SELECT revision,payload FROM team_board WHERE project_key='IKTB'").first<{revision:number,payload:string}>()
 const snapshot=(row:{revision:number,payload:string})=>({rev:row.revision,project:prepareTeam(JSON.parse(row.payload) as Project)})
+
+export async function exportTeam(env:Cloudflare.Env, request:Request){
+ const access=await workspaceAccess(env,request)
+ if(!access)return send({},401)
+ if(!access.canManageProjects)return send({},403)
+ const row=await read(env.DB)
+ if(!row)return send({},404)
+ const {project}=snapshot(row)
+ const file=send({format:'ruang-1',project})
+ file.headers.set('Content-Disposition',`attachment; filename="IKTB-${new Date().toISOString().slice(0,10)}.json"`)
+ return file
+}
 
 export async function readTeam(db:D1Database,r:Request){
  if(!r.headers.get('oai-authenticated-user-id'))return send({},401)

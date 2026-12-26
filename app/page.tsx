@@ -16,10 +16,6 @@ const labels=['be','fe','data','ui','qa','infra','docs','product']
 export function Tag({area}:{area:Task['area'][number]}){return <span className={'tag '+labels[areas.indexOf(area)]}>{area}</span>}
 const icons=[CircleDashed,CircleDot,Eye,FlaskConical,Ban,CircleCheck]
 function Assignee({name}:{name:string}){return name?<span title={name} className="avatar">{name.trim().split(/\s+/).map(x=>x[0]).join('').slice(0,2).toUpperCase()}</span>:<span className="unassigned" title="Unassigned"><UserRound size={15}/></span>}
-function saveFile(p:Project){
- const url=URL.createObjectURL(new Blob([JSON.stringify({format:'ruang-1',project:p},null,2)],{type:'application/json'}))
- const a=document.createElement('a');a.href=url;a.download=p.key+'-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000)
-}
 export function Modal({close,children,wide=false}:{close:()=>void,children:ReactNode,wide?:boolean}){
  const ref=useRef<HTMLDialogElement>(null)
  useEffect(()=>{const d=ref.current!;d.showModal();document.body.style.overflow='hidden';return()=>{d.close();document.body.style.overflow=''}},[])
@@ -187,6 +183,26 @@ export default function Page(){
   {projectDialog}
  </>
  const p=selected
+ async function exportProject(){
+  if(!canManageProjects)return
+  setMenu('')
+  try{
+   let file:Blob
+   if(sharing){
+    const result=await fetch('/api/team/export',{cache:'no-store',redirect:'manual'})
+    if(!result.ok||!result.headers.get('content-type')?.includes('application/json'))throw Error()
+    file=await result.blob()
+   }else{
+    file=new Blob([JSON.stringify({format:'ruang-1',project:p},null,2)],{type:'application/json'})
+   }
+   const link=document.createElement('a')
+   const url=URL.createObjectURL(file)
+   link.href=url
+   link.download=p.key+'-'+new Date().toISOString().slice(0,10)+'.json'
+   link.click()
+   setTimeout(()=>URL.revokeObjectURL(url),2000)
+  }catch{setError('Could not export this project. Check your access and try again.')}
+ }
  function update(next:Project,note:string){return persist(projects.map(x=>x.key===p.key?next:x),note)}
  async function submit(t:Task,remove=false){
  const exists=p.tasks.some(x=>x.id===t.id)
@@ -270,8 +286,14 @@ export default function Page(){
  <Landscape/>
  <div className="eyebrow">{guest?<><Monitor size={15}/>{memory?'Guest · Temporary session':'Guest · This browser only'}</>:sharing?<><Users size={16}/>Team board · Invite only</>:<><LockKeyhole size={14}/>Private project</>}</div>
  <div className="projecthead"><h1>{p.name}</h1>
- <div className="anchor"><button aria-label="Project settings" className="dots" onClick={()=>toggle('tools')}><Ellipsis size={23}/></button>
- {menu==='tools'&&<div className="menu tools">{!sharing&&<button onClick={()=>startProject('rename',p)}><Pencil size={16}/>Rename project</button>}<button onClick={()=>{setMenu('');saveFile(p)}}><ArrowDownToLine size={16}/>Export project (JSON)</button>{canManageProjects&&<button onClick={()=>{setMenu('');file.current?.click()}}><ArrowUpFromLine size={16}/>{sharing?'Import as private project':'Import project'}</button>}</div>}</div>
+ {canManageProjects&&<div className="anchor">
+  <button aria-label="Project settings" className="dots" onClick={()=>toggle('tools')}><Ellipsis size={23}/></button>
+  {menu==='tools'&&<div className="menu tools">
+   {!sharing&&<button onClick={()=>startProject('rename',p)}><Pencil size={16}/>Rename project</button>}
+   <button onClick={exportProject}><ArrowDownToLine size={16}/>Export project (JSON)</button>
+   <button onClick={()=>{setMenu('');file.current?.click()}}><ArrowUpFromLine size={16}/>{sharing?'Import as private project':'Import project'}</button>
+  </div>}
+ </div>}
  </div>
  <div className="progress"><div><div style={{width:percent+'%'}}/></div><b>{percent}%</b><span>·</span>{done} of {p.tasks.length} {p.tasks.length===1?'task':'tasks'} complete</div>
  </section>
