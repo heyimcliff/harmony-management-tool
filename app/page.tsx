@@ -1,7 +1,8 @@
 "use client"
 import {useEffect,useState,useRef,type ReactNode} from 'react'
-import {Plus, X, ChevronDown, Columns3, List, Search, SlidersHorizontal, Ellipsis,Flag, CircleDashed, CircleCheck, CircleDot, UserRound, FlaskConical, CloudCheck, LoaderCircle, ArrowDownToLine, ArrowUpFromLine, Pencil, Check, FolderOpen, AlertCircle, FolderPlus, Eye, LockKeyhole} from 'lucide-react'
-import {newTask,projectSchema,workspace,type Project,type Task,areas, priorities, statuses,persons,code} from './model'
+import {CopyId} from './blockers'
+import {Ban,Plus, X, ChevronDown, Columns3, List, Search, SlidersHorizontal, Ellipsis,Flag, CircleDashed, CircleCheck, CircleDot, UserRound, FlaskConical, CloudCheck, LoaderCircle, ArrowDownToLine, ArrowUpFromLine, Pencil, Check, FolderOpen, AlertCircle, FolderPlus, Eye, LockKeyhole} from 'lucide-react'
+import {newTask,projectSchema,workspace,type Project,type Task,areas, priorities, statuses,persons,code,blockerText} from './model'
 import {loadGuest,saveGuest} from './guest'
 import {type Kind} from './model'
 import {applyPlan,blankPlan,epicOf,labelFor,targetOf,type Operation} from './planning'
@@ -10,7 +11,7 @@ import {Monitor,Users,Layers,Milestone} from 'lucide-react'
 import Editor from './editor'
 const labels=['be','fe','data','ui','qa','infra','docs','product']
 export function Tag({area}:{area:Task['area'][number]}){return <span className={'tag '+labels[areas.indexOf(area)]}>{area}</span>}
-const icons=[CircleDashed,CircleDot,Eye,FlaskConical,CircleCheck]
+const icons=[CircleDashed,CircleDot,Eye,FlaskConical,Ban,CircleCheck]
 function Assignee({name}:{name:string}){return name?<span title={name} className="avatar">{name.trim().split(/\s+/).map(x=>x[0]).join('').slice(0,2).toUpperCase()}</span>:<span className="unassigned" title="Unassigned"><UserRound size={15}/></span>}
 function saveFile(p:Project){
  const url=URL.createObjectURL(new Blob([JSON.stringify({format:'ruang-1',project:p},null,2)],{type:'application/json'}))
@@ -126,7 +127,7 @@ export default function Page(){
  setBusy(true);setError('')
  try{
   const res=await fetch('/api/team',{method:'PUT',redirect:'manual',headers:{'Content-Type':'application/json','X-Ruang':'1'},body:JSON.stringify({base,task:t})})
-  if(!res.ok)throw Error(res.status===409?'This task has changed. Copy your edits, close the editor and reload before trying again.':res.status===422?'Check the title, status and assignee.':res.status===413?'Board storage is full.':'Could not save. Check your connection and invitation.')
+  if(!res.ok)throw Error(res.status===409?'This task has changed. Copy your edits, close the editor and reload before trying again.':res.status===422?'Check the title, status, assignee and blocker.':res.status===413?'Board storage is full.':'Could not save. Check your connection and invitation.')
   const data=await res.json() as {rev:number,project:Project}
   applyTeam(data);edit(null);setOffline(false)
   if(!exists){setFilter(clear);search('')}
@@ -134,7 +135,7 @@ export default function Page(){
  }catch(e){setError(e instanceof Error?e.message:'Changes have not been saved.')}finally{setBusy(false)}
  return
  }
- const tasks=remove?p.tasks.filter(x=>x.id!==t.id):exists?p.tasks.map(x=>x.id===t.id?t:x):[t,...p.tasks]
+ const tasks=remove?p.tasks.filter(x=>x.id!==t.id).map(x=>x.blockedBy?.taskId===t.id?{...x,blockedBy:{reason:(x.blockedBy.reason||'Linked task '+code(p,t)+' was deleted.')}}:x):exists?p.tasks.map(x=>x.id===t.id?t:x):[t,...p.tasks]
  if(await update({...p,tasks,next:exists?p.next:p.next+1},remove?'Task deleted':exists?'Changes saved':'Task created')){
  edit(null);if(!exists){setFilter(clear);search('')}
  }
@@ -143,7 +144,8 @@ export default function Page(){
  const t=p.tasks.find(t=>t.id===dragged.current)
  setHover(-1);drag(0);dragged.current=0
  if(!t||t.status===statuses[i]||busy)return
- const next={...t,status:statuses[i]}
+ if(statuses[i]==='Blocked'){openTask({...t,status:'Blocked'});return}
+ const next={...t,status:statuses[i],blockedBy:undefined}
  submit(next)
  }
  if(!p)return <div className="loading">{error?<><AlertCircle/>{error}<button className="primary" onClick={()=>location.reload()}>Reload</button></>:<><LoaderCircle className="spin"/> Loading workspace…</>}</div>
@@ -176,18 +178,20 @@ export default function Page(){
   }catch(e){setError(e instanceof Error?e.message:'Could not save changes.')}finally{setBusy(false)}
  }
  const done=p.tasks.filter(t=>t.status==='Complete').length,percent=Math.round(100*done/(p.tasks.length||1))
- const filtered=p.tasks.filter(t=>(!filter.status||filter.status===t.status)&&(!filter.epics||(t.epicId||'-')===filter.epics)&&(!filter.milestones||(targetOf(p,t)||'-')===filter.milestones)&&(!filter.person||(t.person||'-')===filter.person)&&(!filter.area||t.area.some(a=>a===filter.area))&&(!filter.priority||filter.priority===t.priority)&&[code(p,t),t.title,t.description,t.status,t.person,epicOf(p,t)?.name,milestoneOf(t)?.name,...t.area].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
+ const filtered=p.tasks.filter(t=>(!filter.status||filter.status===t.status)&&(!filter.epics||(t.epicId||'-')===filter.epics)&&(!filter.milestones||(targetOf(p,t)||'-')===filter.milestones)&&(!filter.person||(t.person||'-')===filter.person)&&(!filter.area||t.area.some(a=>a===filter.area))&&(!filter.priority||filter.priority===t.priority)&&[code(p,t),t.title,t.description,blockerText(p,t),t.status,t.person,epicOf(p,t)?.name,milestoneOf(t)?.name,...t.area].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
  const count=Object.values(filter).filter(Boolean).length
  const reset=()=>{setFilter(clear);search('')}
  function card(t:Task){
- return <button key={t.id} className={'task '+(dragId===t.id?'drag':'')} disabled={busy} draggable={view==='board'} onClick={()=>openTask(t)} onDragStart={e=>{dragged.current=t.id;e.dataTransfer.setData('text/plain',code(p,t));e.dataTransfer.effectAllowed='move';drag(t.id)}} onDragEnd={()=>{setHover(-1);drag(0);dragged.current=0}}>
- <span className="cardtop"><span className="code">{code(p,t)}</span><span className={'prior pr'+priorities.indexOf(t.priority)} title={'Priority '+t.priority}><Flag size={14} fill="currentColor"/>{t.priority}</span></span>
- <span className="taskTitle"><strong>{t.title}</strong>
+ const blocked=t.status==='Blocked'
+ const chip=<span className="blocked" title={blockerText(p,t)}><Ban size={12}/>Blocked</span>
+ return <article key={t.id} className={'task '+(dragId===t.id?'drag':'')} draggable={!busy&&view==='board'} onDragStart={e=>{dragged.current=t.id;e.dataTransfer.setData('text/plain',code(p,t));e.dataTransfer.effectAllowed='move';drag(t.id)}} onDragEnd={()=>{setHover(-1);drag(0);dragged.current=0}}>
+ <span className="cardtop"><span className="code">{code(p,t)}<CopyId id={code(p,t)}/></span><span className={'prior pr'+priorities.indexOf(t.priority)} title={'Priority '+t.priority}><Flag size={14} fill="currentColor"/>{t.priority}</span></span>
+ <span className="taskTitle"><button className="openCard" disabled={busy} onClick={()=>openTask(t)} aria-label={code(p,t)+' '+t.title}><strong>{t.title}</strong></button>
  {t.epicId?<span className="taskGroup" title={milestoneOf(t)?.name}><Layers size={13}/>{epicOf(p,t)?.name}</span>:t.milestoneId&&<span className="taskGroup"><Milestone size={13}/>{milestoneOf(t)?.name}</span>}</span>
- <span className="tags">{t.area.map(a=><Tag key={a} area={a}/>)}</span>
- {view==='list'&&<span className={'status s'+statuses.indexOf(t.status)}>{t.status}</span>}
+ <span className="tags">{blocked&&view==='board'&&chip}{t.area.map(a=><Tag key={a} area={a}/>)}</span>
+ {view==='list'&&(blocked?chip:<span className={'status s'+statuses.indexOf(t.status)}>{t.status}</span>)}
  <span className="foot"><span>{t.type}</span><Assignee name={t.person}/><span className="who">{t.person||'Unassigned'}</span></span>
- </button>
+ </article>
  }
  return <>
  <header><div className="container nav"><div className="brand"><img src="/favicon.svg" alt=""/>Ruang Kerja</div><i/>

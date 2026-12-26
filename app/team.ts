@@ -22,6 +22,14 @@ export async function readTeam(db:D1Database,r:Request){
   row=await read(db)
  }
  if(!row)return send({},503)
+ // Persist the upgrade with a revision guard so an open tab never overwrites edits.
+ if(!JSON.parse(row.payload).blockerVersion){
+  const next=snapshot(row)
+  const saved=await db.prepare("UPDATE team_board SET revision=revision+1,payload=? WHERE project_key='IKTB' AND revision=?").bind(JSON.stringify(next.project),row.revision).run()
+  if(saved.meta.changes===1)return send({...next,rev:row.revision+1})
+  row=await read(db)
+  if(!row)return send({},503)
+ }
  if(String(row.revision)===new URL(r.url).searchParams.get('rev'))return send({rev:row.revision})
  return send(snapshot(row))
 }

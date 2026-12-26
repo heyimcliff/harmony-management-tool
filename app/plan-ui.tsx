@@ -1,6 +1,6 @@
 "use client"
 import {useState} from 'react'
-import {Layers,Milestone,CalendarDays,Plus,Pencil,X,Trash2,Flag,ListChecks,CircleCheck} from 'lucide-react'
+import {Ban,Layers,Milestone,CalendarDays,Plus,Pencil,X,Trash2,Flag,ListChecks,CircleCheck} from 'lucide-react'
 import {code,type Task,type Project,type Item,type Kind} from './model'
 import {labelFor,blankPlan,epicOf,targetOf,forItem,type Operation} from './planning'
 import {Modal} from './page'
@@ -38,6 +38,7 @@ export function Planning({p,kind,query,open,focus,reset}:ViewProps){
  <div className="planGrid">{shown.map(r=>{
  const tasks=forItem(p,kind,r.id)
  const done=tasks.filter(t=>t.status==='Complete').length
+ const blocked=tasks.filter(t=>t.status==='Blocked').length
  const percent=tasks.length?Math.round(100*done/tasks.length):0
  const complete=tasks.length>0&&done===tasks.length
  const late=r.due&&!complete&&new Date(r.due+'T23:59:59').getTime()<Date.now()
@@ -51,7 +52,7 @@ export function Planning({p,kind,query,open,focus,reset}:ViewProps){
  {r.description&&<p>{r.description}</p>}
  {!epic&&pieces.length>0&&<div className="pieces">{pieces.map(e=><button key={e.id} onClick={()=>focus('epics',e.id)} title={'View tasks '+e.name}><Layers size={13}/>{e.name}</button>)}</div>}
  <div className="measure"><div className="row"><span>{complete&&<CircleCheck size={16}/>} {done} of {tasks.length} {tasks.length===1?'task':'tasks'} complete</span><b>{percent}%</b></div><progress value={done} max={tasks.length||1} aria-label={'Progress for '+r.name}/></div>
- <div className="planFoot"><span>{complete?'Complete':tasks.length?(tasks.length-done)+' remaining':'No tasks yet'}</span>
+ <div className="planFoot">{blocked?<span className="blocked"><Ban size={13}/>{blocked} blocked</span>:<span>{complete?'Complete':tasks.length?(tasks.length-done)+' remaining':'No tasks yet'}</span>}
  <button className="textlink" onClick={()=>focus(kind,r.id)}><ListChecks size={16}/>View tasks</button></div>
  </article>
  })}</div></section>

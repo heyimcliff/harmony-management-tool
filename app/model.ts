@@ -1,7 +1,7 @@
 import {z} from 'zod'
 const oldStatuses=['Backlog','Dikerjakan','Ditinjau','Selesai'] as const
-export const statuses=['To do','In progress','In Review','On Test','Complete'] as const
-export const persons=['Adillah Fatih','Derbi Tri','Rizky Dermawan'] as const
+export const statuses=['To do','In progress','In Review','On Test','Blocked','Complete'] as const
+export const persons=['Adillah Fatih','Derbi Tri','Rizky Dermawan','Juan Niko'] as const
 const oldPriorities=['Tinggi','Sedang','Rendah'] as const
 const oldTypes=['Fitur','Tugas','Bug','Riset','Dokumentasi','Refaktor'] as const
 const oldAreas=['BE','FE','Data','UI/UX','QA','Infra','Docs','Produk'] as const
@@ -34,8 +34,11 @@ export const taskSchema=z.object({
  id:z.number().int().positive().max(999999),title,description:z.string().max(descriptionLimit),
  area:z.array(z.enum(areas)).min(1).max(8),type:z.enum(types),priority:z.enum(priorities),
  status:z.enum(statuses),person:z.union([z.enum(persons),z.literal('')]),
- epicId:optionalId,milestoneId:optionalId
-}).strict()
+ epicId:optionalId,milestoneId:optionalId,
+ blockedBy:z.object({taskId:z.number().int().positive().max(999999).optional(),reason:z.string().trim().max(600).optional()}).strict().optional()
+}).strict().refine(t=>t.status==='Blocked'
+ ? !!(t.blockedBy?.taskId||t.blockedBy?.reason)&&t.blockedBy?.taskId!==t.id
+ : !t.blockedBy)
 export type Task=z.infer<typeof taskSchema>
 export function migrateTask(t:LegacyTask):Task{
  const person=t.person==='Tech Lead'?persons[0]:persons.find(n=>n.toLowerCase()===t.person.trim().toLowerCase())||''
@@ -45,20 +48,39 @@ export function migrateTask(t:LegacyTask):Task{
   id:t.id,title:t.title,description,person,
   area:t.area.map(a=>areas[oldAreas.indexOf(a)]),type:types[oldTypes.indexOf(t.type)],
   priority:priorities[oldPriorities.indexOf(t.priority)],
-  status:({Backlog:'To do',Dikerjakan:'In progress',Ditinjau:'In Review',Selesai:'Complete'} as const)[t.status],
+  ...(t.blocked.trim()&&t.status!=='Selesai'?{blockedBy:{reason:t.blocked.trim()}}:{}),
+  status:t.blocked.trim()&&t.status!=='Selesai'?'Blocked':({Backlog:'To do',Dikerjakan:'In progress',Ditinjau:'In Review',Selesai:'Complete'} as const)[t.status],
   epicId:t.epicId,milestoneId:t.milestoneId
  })
+}
+export function validLinks(tasks:Task[]){
+ const links=new Map(tasks.map(t=>[t.id,t.blockedBy?.taskId]))
+ const done=new Set<number>()
+ for(const task of tasks){
+  const seen=new Set<number>()
+  let id:number|undefined=task.id
+  while(id!==undefined&&!done.has(id)){
+   if(!links.has(id)||seen.has(id))return false
+   seen.add(id);id=links.get(id)
+  }
+  seen.forEach(n=>done.add(n))
+ }
+ return true
+}
+export function blockerText(p:Project,t:Task){
+ const linked=p.tasks.find(v=>v.id===t.blockedBy?.taskId)
+ return [linked&&code(p,linked),t.blockedBy?.reason||linked?.title].filter(Boolean).join(' · ')
 }
 const unique=(arr:unknown[])=>new Set(arr).size===arr.length
 export const projectSchema=z.object({
  key:z.string().regex(/^[A-Z][A-Z0-9]{1,7}$/),name:title,next:z.number().int().positive().max(1000000),
- tasks:z.array(z.union([taskSchema,legacyTaskSchema.transform(t=>migrateTask(t))])).max(1000),plan:planSchema.optional()
+ tasks:z.array(z.union([taskSchema,legacyTaskSchema.transform(t=>migrateTask(t))])).max(1000),plan:planSchema.optional(),blockerVersion:z.literal(1).optional()
 }).refine(p=>{
  const {epics,milestones}=p.plan??{epics:[],milestones:[]}
  const e=new Set(epics.map(x=>x.id)),m=new Set(milestones.map(x=>x.id))
  return [epics,milestones].every(list=>unique(list.map(x=>x.id))&&unique(list.map(x=>x.name.toLowerCase())))&&
  milestones.every(x=>!x.milestoneId)&&epics.every(x=>!x.due&&(!x.milestoneId||m.has(x.milestoneId)))&&
- unique(p.tasks.map(t=>t.id))&&p.tasks.every(t=>t.id<p.next&&(!t.epicId||e.has(t.epicId))&&(!t.milestoneId||(!t.epicId&&m.has(t.milestoneId))))
+ validLinks(p.tasks)&&unique(p.tasks.map(t=>t.id))&&p.tasks.every(t=>t.id<p.next&&(!t.epicId||e.has(t.epicId))&&(!t.milestoneId||(!t.epicId&&m.has(t.milestoneId))))
 })
 export type Project=z.infer<typeof projectSchema>
 export const workspace=z.array(projectSchema).min(1).max(100).refine(ps=>unique(ps.map(p=>p.key)))
