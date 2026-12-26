@@ -1,6 +1,6 @@
 "use client"
 import {useState} from 'react'
-import {Layers,Milestone,CalendarDays,Plus,Pencil,X,Trash2,Search,Flag,ListChecks,CircleCheck,AlertCircle} from 'lucide-react'
+import {Layers,Milestone,CalendarDays,Plus,Pencil,X,Trash2,Flag,ListChecks,CircleCheck} from 'lucide-react'
 import {code,type Task,type Project,type Item,type Kind} from './model'
 import {labelFor,blankPlan,epicOf,targetOf,forItem,type Operation} from './planning'
 import {Modal} from './page'
@@ -13,15 +13,15 @@ export function PlanFields({p,t,change}:{p:Project,t:Task,change:(v:Partial<Task
  <label>Epic<select value={t.epicId||''} onChange={e=>{
  const epicId=e.target.value||undefined
  change({epicId,milestoneId:epicId?undefined:targetOf(p,t)})
- }}><option value="">Tanpa Epic</option>{epics.map(e=><option key={e.id} value={e.id}>{e.name}</option>)}</select></label>
- <label>Milestone<select value={targetOf(p,t)||''} disabled={!!t.epicId} onChange={e=>change({milestoneId:e.target.value||undefined})}><option value="">Tanpa Milestone</option>{milestones.map(e=><option key={e.id} value={e.id}>{e.name}</option>)}</select></label>
- {t.epicId?<small>Milestone mengikuti Epic. Ubah target seluruh Epic dari tab Epic.</small>:!epics.length&&<small>Buat kelompok fitur dan target rilis di tab Epic dan Milestone.</small>}
+ }}><option value="">No epic</option>{epics.map(e=><option key={e.id} value={e.id}>{e.name}</option>)}</select></label>
+ <label>Milestone<select value={targetOf(p,t)||''} disabled={!!t.epicId} onChange={e=>change({milestoneId:e.target.value||undefined})}><option value="">No milestone</option>{milestones.map(e=><option key={e.id} value={e.id}>{e.name}</option>)}</select></label>
+ {t.epicId?<small>This task inherits its milestone from the epic. Edit the epic to change it.</small>:!epics.length&&<small>Create feature groups and release targets in the Epics and Milestones tabs.</small>}
  </div>
 }
 
 type ViewProps={p:Project,kind:Kind,query:string,open:(d:Draft)=>void,focus:(kind:Kind,id:string)=>void,reset:()=>void}
 function dateLabel(date:string){
- return new Date(date+'T12:00:00').toLocaleDateString('id-ID',{day:'numeric',month:'short',year:'numeric'})
+ return new Date(date+'T12:00:00').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})
 }
 export function Planning({p,kind,query,open,focus,reset}:ViewProps){
  const plan=p.plan||blankPlan, epic=kind==='epics',label=labelFor(kind)
@@ -30,15 +30,14 @@ export function Planning({p,kind,query,open,focus,reset}:ViewProps){
  if(!epic)shown.sort((a,b)=>(a.due||'z').localeCompare(b.due||'z'))
  const Icon=epic?Layers:Milestone
  return <section className={'planning '+kind}>
- <div className="planIntro"><p>{epic?'Kelompokkan tugas yang menghasilkan satu fitur.':'Tentukan target rilis dan pantau tugas dari seluruh Epic terkait.'}</p>
- {none>0&&<button className="textlink" onClick={()=>focus(kind,'-')}>{none} tugas tanpa {label}</button>}</div>
+ <div className="planIntro"><p>{epic?'Group related tasks into a feature or workstream.':'Set release targets and track progress across linked epics.'}</p>
+ {none>0&&<button className="textlink" onClick={()=>focus(kind,'-')}>{none} {none===1?'task':'tasks'} without {epic?'an epic':'a milestone'}</button>}</div>
  {!shown.length&&<div className="empty">
- <Icon size={34}/>{items.length?<><strong>{label} tidak ditemukan</strong><button className="secondary" onClick={reset}>Hapus pencarian</button></>:<><strong>Belum ada {label}</strong><button className="secondary" onClick={()=>open(draftFor(kind))}><Plus size={17}/>Buat {label} pertama</button></>}
+ <Icon size={34}/>{items.length?<><strong>No matching {epic?'epics':'milestones'}</strong><button className="secondary" onClick={reset}>Clear search</button></>:<><strong>No {epic?'epics':'milestones'} yet</strong><button className="secondary" onClick={()=>open(draftFor(kind))}><Plus size={17}/>Create first {label.toLowerCase()}</button></>}
  </div>}
  <div className="planGrid">{shown.map(r=>{
  const tasks=forItem(p,kind,r.id)
- const done=tasks.filter(t=>t.status==='Selesai').length
- const blocked=tasks.filter(t=>t.blocked.trim()&&t.status!=='Selesai').length
+ const done=tasks.filter(t=>t.status==='Complete').length
  const percent=tasks.length?Math.round(100*done/tasks.length):0
  const complete=tasks.length>0&&done===tasks.length
  const late=r.due&&!complete&&new Date(r.due+'T23:59:59').getTime()<Date.now()
@@ -46,14 +45,14 @@ export function Planning({p,kind,query,open,focus,reset}:ViewProps){
  const pieces=plan.epics.filter(e=>e.milestoneId===r.id)
  return <article className={'planCard '+(complete?'fulfilled':'')} key={r.id}>
  <div className="planHead"><div className="planGlyph"><Icon size={20}/></div>
- <div className="planMeta">{epic?<><Flag size={14}/>{target?.name||'Tanpa Milestone'}</>:<span className={late?'late':''}><CalendarDays size={15}/>{r.due?dateLabel(r.due):'Tanggal belum ditetapkan'}{late?' · Terlewat':''}</span>}</div>
+ <div className="planMeta">{epic?<><Flag size={14}/>{target?.name||'No milestone'}</>:<span className={late?'late':''}><CalendarDays size={15}/>{r.due?dateLabel(r.due):'No target date'}{late?' · Overdue':''}</span>}</div>
  <button className="pencil" title={'Edit '+label} aria-label={'Edit '+r.name} onClick={()=>open(draftFor(kind,r))}><Pencil size={16}/></button></div>
  <h2>{r.name}</h2>
  {r.description&&<p>{r.description}</p>}
- {!epic&&pieces.length>0&&<div className="pieces">{pieces.map(e=><button key={e.id} onClick={()=>focus('epics',e.id)} title={'Lihat tugas '+e.name}><Layers size={13}/>{e.name}</button>)}</div>}
- <div className="measure"><div className="row"><span>{complete&&<CircleCheck size={16}/>} {done} dari {tasks.length} tugas selesai</span><b>{percent}%</b></div><progress value={done} max={tasks.length||1} aria-label={'Progres '+r.name}/></div>
- <div className="planFoot">{blocked?<span className="blocked"><AlertCircle size={13}/>{blocked} terhambat</span>:<span>{complete?'Selesai':tasks.length?'Tanpa hambatan':'Belum ada tugas'}</span>}
- <button className="textlink" onClick={()=>focus(kind,r.id)}><ListChecks size={16}/>Lihat tugas</button></div>
+ {!epic&&pieces.length>0&&<div className="pieces">{pieces.map(e=><button key={e.id} onClick={()=>focus('epics',e.id)} title={'View tasks '+e.name}><Layers size={13}/>{e.name}</button>)}</div>}
+ <div className="measure"><div className="row"><span>{complete&&<CircleCheck size={16}/>} {done} of {tasks.length} {tasks.length===1?'task':'tasks'} complete</span><b>{percent}%</b></div><progress value={done} max={tasks.length||1} aria-label={'Progress for '+r.name}/></div>
+ <div className="planFoot"><span>{complete?'Complete':tasks.length?(tasks.length-done)+' remaining':'No tasks yet'}</span>
+ <button className="textlink" onClick={()=>focus(kind,r.id)}><ListChecks size={16}/>View tasks</button></div>
  </article>
  })}</div></section>
 }
@@ -71,25 +70,25 @@ export function PlanModal({draft,p,close,save,error,busy}:{draft:Draft,p:Project
  const submit=()=>save({kind,record:{...item,name:item.name.trim()},action:create?'create':'edit',...(epic?{taskIds:selected}:{})})
  return <Modal close={stop} wide>
  <form className="editor planEdit" onSubmit={e=>{e.preventDefault();if(!confirm&&item.name.trim()){if(epic&&move.length)ask('move');else submit()}}}>
- <div className="row top"><h2>{create?'Tambah':'Edit'} {label}</h2><button type="button" onClick={stop} aria-label="Tutup"><X size={19}/></button></div>
+ <div className="row top"><h2>{create?'Add':'Edit'} {label}</h2><button type="button" onClick={stop} aria-label="Close"><X size={19}/></button></div>
  <div className="scroll">
- <label>Nama {label}<input className="big" required maxLength={90} value={item.name} placeholder={epic?'Misalnya Peta klaster':'Misalnya Rilis beta'} onChange={e=>set({...item,name:e.target.value})}/></label>
- <label>{epic?'Ruang lingkup':'Target rilis'}<textarea rows={2} maxLength={1200} value={item.description} onChange={e=>set({...item,description:e.target.value})} placeholder={epic?'Apa yang termasuk dalam fitur ini?':'Apa yang harus siap pada tahap ini?'}/></label>
+ <label>{label} name<input className="big" required maxLength={90} value={item.name} placeholder={epic?'For example, Cluster map':'For example, Beta release'} onChange={e=>set({...item,name:e.target.value})}/></label>
+ <label>{epic?'Scope':'Release goal'}<textarea rows={2} maxLength={1200} value={item.description} onChange={e=>set({...item,description:e.target.value})} placeholder={epic?'What does this feature include?':'What should be ready by this milestone?'}/></label>
  {epic?<label>Milestone<select value={item.milestoneId||''} onChange={e=>set({...item,milestoneId:e.target.value||undefined})}>
- <option value="">Tanpa Milestone</option>{plan.milestones.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}</select></label>:
- <label>Tanggal target (opsional)<input type="date" min="0001-01-01" max="9999-12-31" value={item.due} onChange={e=>set({...item,due:e.target.value})}/></label>}
+ <option value="">No milestone</option>{plan.milestones.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}</select></label>:
+ <label>Target date (optional)<input type="date" min="0001-01-01" max="9999-12-31" value={item.due} onChange={e=>set({...item,due:e.target.value})}/></label>}
  {epic?<div className="assign">
- <div className="row"><h3>Tugas dalam Epic ({selected.length})</h3><input aria-label="Cari tiket untuk Epic" type="search" placeholder="Cari kode atau judul" value={query} onChange={e=>search(e.target.value)}/></div>
- <small>Setiap tugas hanya masuk satu Epic dan mengikuti Milestone yang dipilih.</small>
- <div className="choices">{matches.map(t=><label key={t.id}><input type="checkbox" checked={selected.includes(t.id)} onChange={e=>select(e.target.checked?[...selected,t.id]:selected.filter(n=>n!==t.id))}/><span>{code(p,t)}</span><div>{t.title}{t.epicId&&t.epicId!==item.id&&<small>Epic saat ini · {epicOf(p,t)?.name}</small>}</div></label>)}
- {!matches.length&&<small>{p.tasks.length?'Tidak ada tugas yang cocok.':'Tugas bisa ditambahkan setelah Epic disimpan.'}</small>}</div></div>:<small>Pilih Milestone ini saat mengedit Epic atau tugas mandiri. Progres dihitung dari tugas yang selesai.</small>}
+ <div className="row"><h3>Tasks in this epic ({selected.length})</h3><input aria-label="Search tasks for this epic" type="search" placeholder="Search by key or title" value={query} onChange={e=>search(e.target.value)}/></div>
+ <small>Each task belongs to one epic at a time and inherits the selected milestone.</small>
+ <div className="choices">{matches.map(t=><label key={t.id}><input type="checkbox" checked={selected.includes(t.id)} onChange={e=>select(e.target.checked?[...selected,t.id]:selected.filter(n=>n!==t.id))}/><span>{code(p,t)}</span><div>{t.title}{t.epicId&&t.epicId!==item.id&&<small>Current epic · {epicOf(p,t)?.name}</small>}</div></label>)}
+ {!matches.length&&<small>{p.tasks.length?'No matching tasks.':'Add tasks after saving the epic.'}</small>}</div></div>:<small>Assign this milestone to an epic or a standalone task. Progress updates when tasks reach Complete.</small>}
  </div>
  <div className="bar">
  {error&&<div className="error" role="alert">{error}</div>}
- {confirm?<><b>{confirm==='discard'?'Buang perubahan yang belum disimpan?':confirm==='move'?'Pindahkan '+move.length+' tugas dari kelompok sebelumnya ke Epic ini?':'Hapus '+label+' ini?'}</b>
- {confirm==='remove'&&<small>{epic?'Semua tiket dipertahankan beserta Milestone sebelumnya.':'Semua Epic dan tiket dipertahankan tanpa target ini.'}</small>}
- <div className="actions"><button type="button" className="secondary" onClick={()=>ask('')}>Kembali</button>
- <button type="button" className={'primary '+(confirm==='move'?'':'danger')} disabled={busy} onClick={()=>{if(confirm==='discard')close();else if(confirm==='remove')save({kind,record,action:'remove'});else submit()}}>{confirm==='discard'?'Buang perubahan':confirm==='remove'?'Hapus '+label:'Pindahkan dan simpan'}</button></div></>:
- <div className="actions">{!create&&<button type="button" className="delete" onClick={()=>ask('remove')}><Trash2 size={16}/>Hapus</button>}<button type="button" className="secondary" onClick={stop}>Batal</button><button className="primary" disabled={busy||!item.name.trim()}>{busy?'Menyimpan…':'Simpan '+label}</button></div>}
+ {confirm?<><b>{confirm==='discard'?'Discard unsaved changes?':confirm==='move'?'Move '+move.length+(move.length===1?' task':' tasks')+' to this epic?':'Delete this '+label.toLowerCase()+'?'}</b>
+ {confirm==='remove'&&<small>{epic?'All tasks will keep their current milestone.':'All epics and tasks will remain without this milestone.'}</small>}
+ <div className="actions"><button type="button" className="secondary" onClick={()=>ask('')}>Back</button>
+ <button type="button" className={'primary '+(confirm==='move'?'':'danger')} disabled={busy} onClick={()=>{if(confirm==='discard')close();else if(confirm==='remove')save({kind,record,action:'remove'});else submit()}}>{confirm==='discard'?'Discard changes':confirm==='remove'?'Delete '+label:'Move and save'}</button></div></>:
+ <div className="actions">{!create&&<button type="button" className="delete" onClick={()=>ask('remove')}><Trash2 size={16}/>Delete</button>}<button type="button" className="secondary" onClick={stop}>Cancel</button><button className="primary" disabled={busy||!item.name.trim()}>{busy?'Saving…':'Save '+label}</button></div>}
  </div></form></Modal>
 }

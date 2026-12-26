@@ -1,20 +1,18 @@
-import {check,newTask,type Project,type Task,workspace} from './model'
+import {newTask,type Project,type Task,workspace} from './model'
 
 const storageKey='ruang-guest-v1'
-const samples: [string,Task['area'],Task['status'],string,string][]=[
- ['Validasi unggahan data',['BE','Data'],'Backlog','Periksa format dan kelengkapan berkas sebelum data disimpan.','Baris yang bermasalah ditandai'],
- ['Rancang tampilan profil',['UI/UX','FE'],'Backlog','Siapkan contoh profil untuk ponsel dan desktop.','Kedua ukuran layar dapat dibaca'],
- ['Susun daftar kebutuhan',['Produk','Docs'],'Dikerjakan','Petakan tujuan tiap fitur dan hasil yang diharapkan.','Setiap fitur memiliki kriteria penerimaan'],
- ['Tinjau rancangan dashboard',['FE','QA'],'Ditinjau','Uji navigasi dan pesan kesalahan menggunakan data contoh.','Catatan peninjauan tersedia'],
- ['Siapkan struktur proyek',['Infra'],'Selesai','Siapkan kerangka aplikasi dan dokumentasi lokal.','Panduan awal tersedia'],
- ['Buat pemeriksaan layanan',['BE'],'Selesai','Pastikan layanan memberi respons saat berjalan.','Uji koneksi berhasil']
+const samples:[string,Task['area'],Task['status'],string][]=[
+ ['Validate uploads',['BE','Data'],'To do','Check the format and completeness of each file before saving. Identify every invalid row.'],
+ ['Design the province profile',['UI/UX','FE'],'To do','Create mobile and desktop examples and verify readability at both sizes.'],
+ ['List the requirements',['Product','Docs'],'In progress','Map outcomes to features and define how each outcome will be verified.'],
+ ['Review the dashboard',['FE','QA'],'In Review','Check navigation and error messages using sample data. Record the review results.'],
+ ['Set up the project',['Infra'],'Complete','Prepare a development environment and document the setup steps.'],
+ ['Add a health check',['BE'],'Complete','Verify that the running service responds to a test request.']
 ]
 export function guestStart():Project[]{
- return [{key:'IKTB',name:'Dashboard IK-TB',next:samples.length+1,tasks:samples.map(([title,area,status,description,item],i)=>{
- const done=status==='Selesai'
- const t=newTask(samples.length-i,status)
- return {...t,title,area,description,priority:i%2?'Sedang':'Tinggi',ac:[check(item,done||status==='Ditinjau')],dod:t.dod.map(x=>({...x,done}))}
- })}]
+ return [{key:'IKTB',name:'IK-TB Dashboard',next:samples.length+1,tasks:samples.map(([title,area,status,description],i)=>({
+  ...newTask(samples.length-i,status),title,area,description,priority:i%2?'Medium':'High'
+ }))}]
 }
 export function loadGuest(){
  let raw

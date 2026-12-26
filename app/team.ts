@@ -2,7 +2,7 @@ import {z} from 'zod'
 import {applyPlan,planningSchema} from './planning'
 import {prepareTeam} from './starterPlan'
 import {initial} from './seed'
-import {type Project, taskSchema,projectSchema,doneChecks} from './model'
+import {type Project, taskSchema,projectSchema} from './model'
 
 // Sites enforces the invitation list. Only use on an invitation-only Site.
 // Never select or copy a visitor's private workspace into the shared project.
@@ -43,7 +43,6 @@ export async function writeTeam(db:D1Database,r:Request){
   return result.meta.changes===1?send({rev:rev+1,project:next}):send({conflict:true},409)
  }
  const {base,task}=input.data
- if(task.status==='Selesai'&&(task.blocked.trim()||doneChecks(task)!==task.ac.length+task.dod.length))return send({},422)
  if(base&&base.id!==task.id)return send({},422)
  for(let attempt=0;attempt<4;attempt++){
   const row=await read(db)

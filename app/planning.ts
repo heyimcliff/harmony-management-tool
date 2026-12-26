@@ -15,9 +15,9 @@ export function applyPlan(p:Project,op:Operation):Project{
  const {record,kind,action,taskIds}=op, id=record.id
  const plan={...(p.plan||blankPlan)},items=plan[kind]
  const exists=items.some(i=>i.id===id)
- if(exists===(action==='create'))throw Error('Daftar berubah. Buka ulang untuk mencoba lagi.')
+ if(exists===(action==='create'))throw Error('This list has changed. Reopen it and try again.')
  if(action!=='remove'&&items.some(i=>i.id!==id&&i.name.toLowerCase()===record.name.toLowerCase()))
-  throw Error('Nama '+labelFor(kind)+' sudah dipakai. Pilih nama lain.')
+  throw Error('This '+labelFor(kind).toLowerCase()+' name is taken. Choose another.')
  plan[kind]=action==='create'?[...items,record]:action==='remove'?items.filter(i=>i.id!==id):items.map(i=>i.id===id?record:i)
  let tasks=p.tasks
  if(kind==='milestones'&&action==='remove'){
@@ -27,7 +27,7 @@ export function applyPlan(p:Project,op:Operation):Project{
  if(kind==='epics'){
   const was=items.find(e=>e.id===id)
   const select=new Set(taskIds)
-  if(taskIds&&taskIds.some(n=>!tasks.some(t=>t.id===n)))throw Error('Tugas sudah berubah.')
+  if(taskIds&&taskIds.some(n=>!tasks.some(t=>t.id===n)))throw Error('The task list has changed.')
   tasks=tasks.map(t=>{
    if(action!=='remove'&&taskIds&&select.has(t.id))return {...t,epicId:id,milestoneId:undefined}
    if(t.epicId===id&&(action==='remove'||taskIds))return {...t,epicId:undefined,milestoneId:was?.milestoneId}
@@ -35,6 +35,6 @@ export function applyPlan(p:Project,op:Operation):Project{
   })
  }
  const result=projectSchema.safeParse({...p,tasks,plan})
- if(!result.success)throw Error('Periksa nama, tanggal, dan hubungan Epic dengan Milestone.')
+ if(!result.success)throw Error('Check the name, date and links between epics and milestones.')
  return result.data
 }
