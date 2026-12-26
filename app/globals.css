@@ -86,7 +86,7 @@
 .menu{position:absolute;top:calc(100% + 7px);z-index:5;left:0;padding:7px;background:var(--color-surface);border:1px solid var(--color-border);border-radius:13px;box-shadow:0 12px 38px var(--shadow-floating);min-width:215px;font-size:14px;color:var(--color-text)}
 .menu b{padding:10px;display:block;font-size:14px}
 .menu button:not(.primary){justify-content:flex-start;padding:11px;border-radius:7px;width:100%;text-align:left;gap:10px;overflow-wrap:anywhere}
-.menu button:hover:not(.primary){background:var(--color-background)}
+.menu button:hover:not(.primary){background:var(--color-tint)}
 .projects{width:260px;max-height:70vh;overflow:auto}
 .projects button svg:last-child{margin-left:auto}
 .menu hr{border:none;border-top:1px solid var(--color-border)}
@@ -114,7 +114,7 @@ dialog{background:var(--color-surface);border:0;padding:0;border-radius:19px;wid
 .checks h3 span{font-weight:500;color:var(--color-muted);margin-left:5px}label input,label textarea,select,.checks textarea{height:40px;padding:9px 10px;border:1px solid var(--color-border);border-radius:8px;width:100%;min-width:0;font-size:15px;font-weight:400;background:var(--color-surface);color:var(--color-text)}label textarea,.checks textarea{height:auto;line-height:1.4;resize:vertical;field-sizing:content;min-height:55px}
 .big{font-weight:600;font-size:18px;height:44px}
 .option{border:1px solid transparent;padding:2px;border-radius:8px}
-.option:not(.picked) .tag{background:var(--color-background);color:var(--color-muted)}
+.option:not(.picked) .tag{background:var(--color-tint);color:var(--color-muted)}
 .option:hover,.picked{border-color:var(--color-primary)}
 .option .tag{line-height:25px;padding:0 10px}
 .checkline{display:flex;align-items:center;gap:8px;font-weight:500}
@@ -235,7 +235,7 @@ dialog{background:var(--color-surface);border:0;padding:0;border-radius:19px;wid
 .planMeta{font-size:13px;color:var(--color-muted);line-height:1.4}
 .late{color:var(--color-danger)}
 .pencil{width:31px;height:31px;background:transparent;color:var(--color-muted);margin-left:auto}
-.pencil:hover{background:var(--color-background)}
+.pencil:hover{background:var(--color-tint)}
 .planCard h2{font-size:19px;line-height:1.35;margin-bottom:7px}
 .planCard p{color:var(--color-muted);font-size:14px;line-height:1.55;white-space:pre-wrap}
 .pieces{flex-wrap:wrap;margin-top:16px}
@@ -249,7 +249,7 @@ dialog{background:var(--color-surface);border:0;padding:0;border-radius:19px;wid
 .ties{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 12px}
 .ties small{grid-column:1/-1}
 .ties label,.planEdit label,.filterpanel label{min-width:0;grid-template-columns:minmax(0,1fr)}
-.ties select:disabled{background:var(--color-background);color:var(--color-heading);opacity:1}
+.ties select:disabled{background:var(--color-tint);color:var(--color-heading);opacity:1}
 .assign h3{margin:0}
 .assign .row{margin-bottom:8px;flex-wrap:wrap}
 .assign input[type=search]{border-radius:7px;border:1px solid var(--color-border);font-size:14px;padding:8px;width:min(210px,100%)}
@@ -292,7 +292,7 @@ dialog{background:var(--color-surface);border:0;padding:0;border-radius:19px;wid
 .toolbar .secondary svg,.toolbar .finder svg{display:none}}
 @media(max-width:360px){.toolbar .add svg{display:none}}
 
-.shortcuts{display:flex;gap:17px;flex-shrink:0;padding:0 25px;border-bottom:1px solid var(--color-border);background:var(--color-background)}
+.shortcuts{display:flex;gap:17px;flex-shrink:0;padding:0 25px;border-bottom:1px solid var(--color-border);background:var(--color-tint)}
 .shortcuts button,.brief button{color:var(--color-link);font-size:14px}
 .shortcuts button{padding:11px 0}
 .shortcuts button:hover,.brief button:hover{text-decoration:underline}
