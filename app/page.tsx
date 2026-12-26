@@ -113,7 +113,7 @@ export default function Page(){
  const src=projectSchema.parse(data.project)
  if(projects.some(x=>x.key===src.key)){src.key='';src.name=src.name.slice(0,145)+' (copy)'}
  startProject('import',src)
- }catch{setError('Choose a valid Ruang Kerja JSON export up to 1.5 MB.')}
+ }catch{setError('Choose a valid Harmony JSON export up to 1.5 MB.')}
  }
  function closeProject(){if(busy)return;setProject(null);setError('')}
  function openTask(t:Task){setError('');edit(t);setMenu('')}
@@ -194,7 +194,7 @@ export default function Page(){
  </article>
  }
  return <>
- <header><div className="container nav"><div className="brand"><img src="/favicon.svg" alt=""/>Ruang Kerja</div><i/>
+ <header><div className="container nav"><div className="brand"><img src="/harmony.svg" alt=""/>Harmony</div><i/>
  <div className="anchor"><button disabled={busy} className="switch" onClick={()=>toggle('projects')}><FolderOpen size={18}/>Projects<ChevronDown size={15}/></button>
  {menu==='projects'&&<div className="menu projects">{!guest&&<><b>Team board</b><button onClick={()=>choose('@team')}><Users size={16}/>IK-TB Dashboard{sharing&&<Check size={16}/>}</button><hr/></>}<b>{guest?'Browser projects':'Private projects'}</b>{projects.map(x=><button key={x.key} onClick={()=>choose(x.key)}>{x.name}{x.key==='IKTB'&&!guest?' (private)':''}{!sharing&&p.key===x.key&&<Check size={16}/>}</button>)}<hr/>{!guest&&<a className="localLink" href="/?mode=tamu"><Monitor size={16}/>Local projects</a>}<button onClick={()=>startProject('new')}><FolderPlus size={17}/>New project</button><button onClick={()=>{setMenu('');file.current?.click()}}><ArrowUpFromLine size={17}/>Import JSON</button></div>}</div>
  <div className="spacer"/><span className="saved">{guest?<><Monitor size={17}/>{memory?'Temporary session':'Saved in this browser'}</>:busy?<LoaderCircle className="spin" size={17}/>:<CloudCheck size={18}/>} {!guest&&(busy?'Saving…':sharing?(offline?'Sync paused':'Synced'):'Saved')}</span>
