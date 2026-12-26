@@ -19,13 +19,26 @@ const item={...newTask(1,'Blocked'),title:'Visible',epicId:'x',blockedBy:{taskId
 function fixture(t){
  const db=new DatabaseSync(':memory:')
  t.after(()=>db.close())
- for(const sql of ['0001_team','0002_workspace_owner'])db.exec(readFileSync(new URL('../drizzle/'+sql+'.sql',import.meta.url),'utf8'))
+ for(const sql of ['0001_team','0002_workspace_owner','0003_team_task_creates'])db.exec(readFileSync(new URL('../drizzle/'+sql+'.sql',import.meta.url),'utf8'))
  db.exec("INSERT INTO workspace_owner VALUES (1,'owner')")
  db.prepare("INSERT INTO team_board VALUES ('IKTB',5,?)").run(JSON.stringify({
   key:'IKTB',name:'Test',next:215,tasks:[item,hidden],blockerVersion:1,
   plan:{epics:[{id:'x',name:'Private plan',description:'',due:''}],milestones:[]}
  }))
- const env={DB:{prepare(sql){const st=db.prepare(sql);return {first:()=>st.get(),bind:(...args)=>({run:()=>({meta:st.run(...args)})})}}}}
+ const env={DB:{
+  prepare(sql){
+   const st=db.prepare(sql)
+   return {first:()=>st.get(),bind:(...args)=>({first:()=>st.get(...args),run:()=>({meta:st.run(...args)})})}
+  },
+  batch(statements){
+   db.exec('BEGIN')
+   try{
+    const results=statements.map(statement=>statement.run())
+    db.exec('COMMIT')
+    return results
+   }catch(error){db.exec('ROLLBACK');throw error}
+  }
+ }}
  return async (user,data,status=200,exporting=false)=>{
   const headers={'X-Ruang':'1'}
   if(user)headers['oai-authenticated-user-id']=user
@@ -96,4 +109,35 @@ test('sprint creation, member CRUD, backlog identity and revoked access',async t
 test('only six optional point values are accepted',()=>{
  for(const effort of [undefined,0.5,1,2,3,5,8])assert.ok(taskSchema.safeParse({...hidden,effort}).success)
  for(const effort of [0,4,6,7,9,'1',null])assert.ok(!taskSchema.safeParse({...hidden,effort}).success)
+})
+
+test('retry after a lost create response returns the current board without creating a second task',async t=>{
+ const api=fixture(t)
+ await api('owner',{sprint:create,rev:5})
+ const task={...newTask(2),sprintId:'one',title:'Follow up'}
+ const draft={requestId:crypto.randomUUID(),base:null,task}
+ await api('member',{...draft,task:{...task,title:''}},422)
+ const first=await api('member',draft)
+ const saved=first.project.tasks[0]
+ const changed=await api('member',{base:saved,task:{...saved,title:'Updated after creation'}})
+ assert.deepEqual(await api('member',draft),changed)
+ assert.deepEqual(await api('member',{...draft,task:{...task,title:'Changed draft'}},409),{alreadyCreated:true})
+ const other=await api('member',{...draft,requestId:crypto.randomUUID()})
+ assert.equal(other.project.next,first.project.next+1)
+ await api('member',{base:other.project.tasks[0],task:other.project.tasks[0],remove:true})
+ const removed=await api('member',{base:changed.project.tasks[0],task:changed.project.tasks[0],remove:true})
+ assert.deepEqual(await api('member',draft),removed)
+})
+
+test('concurrent creates with the same operation advance the board once per user',async t=>{
+ const api=fixture(t)
+ await api('owner',{sprint:create,rev:5})
+ const draft={requestId:crypto.randomUUID(),base:null,task:{...newTask(2),sprintId:'one',title:'Follow up'}}
+ const [first,second]=await Promise.all([api('member',draft),api('member',draft)])
+ assert.deepEqual(first,second)
+ assert.equal(first.rev,7)
+ assert.equal(first.project.tasks.filter(t=>t.title==='Follow up').length,1)
+ const another=await api('other-member',draft)
+ assert.equal(another.rev,8)
+ assert.equal(another.project.tasks.filter(t=>t.title==='Follow up').length,2)
 })

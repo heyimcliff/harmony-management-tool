@@ -34,6 +34,7 @@ export default function Page(){
  const [msg,setMsg]=useState(''),[error,setError]=useState(''),[menu,setMenu]=useState(''),[view,setView]=useState('sprints')
  const [sprintId,showSprint]=useState(''),[editingSprint,setSprint]=useState<Sprint|null>(null)
  const [query,search]=useState(''),[filter,setFilter]=useState(clear),[project,setProject]=useState<Project|null>(null),[mode,setMode]=useState('')
+ const [createRequestId,setCreateRequestId]=useState<string>()
  const [ticket,edit]=useState<Task|null>(null),[hover,setHover]=useState(-1),[dragId,drag]=useState(0)
  const file=useRef<HTMLInputElement>(null),dragged=useRef(0)
  const [draft,setDraft]=useState<Draft|null>(null)
@@ -154,7 +155,7 @@ export default function Page(){
  }catch{setError('Choose a valid Harmony JSON export up to 1.5 MB.')}
  }
  function closeProject(){if(busy)return;setProject(null);setError('')}
- function openTask(t:Task){setError('');edit(t);setMenu('')}
+ function openTask(t:Task,requestId?:string){setError('');setCreateRequestId(requestId);edit(t);setMenu('')}
  function closeTicket(){if(!busy){edit(null);setError('')}}
  const projectDialog=canManageProjects&&project&&<Modal close={closeProject}><form className="projectform" onSubmit={async e=>{e.preventDefault()
  if(mode!=='rename'&&projects.some(x=>x.key===project.key)){setError('That project key is taken. Choose another.');return}
@@ -236,20 +237,26 @@ export default function Page(){
   }catch{setError('Could not export this project. Check your access and try again.')}
  }
  function update(next:Project,note:string){return persist(projects.map(x=>x.key===p.key?next:x),note)}
- async function submit(t:Task,remove=false){
- const exists=p.tasks.some(x=>x.id===t.id)
+ async function submit(t:Task,remove=false,requestId?:string){
+ const exists=!requestId&&p.tasks.some(x=>x.id===t.id)
  if(sharing){
  if(busy)return
- const base=p.tasks.find(x=>x.id===t.id)??null
+ const base=requestId?null:p.tasks.find(x=>x.id===t.id)??null
  setBusy(true);setError('')
  try{
-  const res=await fetch('/api/team',{method:'PUT',redirect:'manual',headers:{'Content-Type':'application/json','X-Ruang':'1'},body:JSON.stringify({base,task:t,remove})})
+  const res=await fetch('/api/team',{method:'PUT',redirect:'manual',headers:{'Content-Type':'application/json','X-Ruang':'1'},body:JSON.stringify({base,task:t,remove,requestId})})
+  if(res.status===409&&requestId){
+   const conflict=await res.json() as {alreadyCreated?:boolean}
+   if(conflict.alreadyCreated)throw Error('Your earlier save created this task. Copy your latest edits, then open the saved task to apply them.')
+  }
   if(!res.ok)throw Error(res.status===409?'This task has changed. Copy your edits, close the editor and reload before trying again.':res.status===403?'This task is no longer available in a shared sprint. Close the editor and refresh.':res.status===422?'Check the title, status, assignee, effort and blocker.':res.status===413?'Board storage is full.':'Could not save. Check your connection and invitation.')
   const data=await res.json() as {rev:number,project:Project}
   applyTeam(data);edit(null);setOffline(false)
   if(!exists){setFilter(clear);search('')}
   setMsg(remove?'Task deleted':exists?'Task updated':t.sprintId?'Task added to sprint':'Task added to backlog')
- }catch(e){setError(e instanceof Error?e.message:'Changes have not been saved.')}finally{setBusy(false)}
+ }catch(e){
+  setError(requestId&&e instanceof TypeError?'Could not confirm the save. Retry from this draft to save the task once.':e instanceof Error?e.message:'Could not confirm the save.')
+ }finally{setBusy(false)}
  return
  }
  const tasks=remove?p.tasks.filter(x=>x.id!==t.id).map(x=>x.blockedBy?.taskId===t.id?{...x,blockedBy:{reason:(x.blockedBy.reason||'Linked task '+code(p,t)+' was deleted.')}}:x):exists?p.tasks.map(x=>x.id===t.id?t:x):[t,...p.tasks]
@@ -278,7 +285,7 @@ export default function Page(){
   t.person=persons.find(name=>name===filter.person)||''
   if(plan.epics.some(e=>e.id===filter.epics))t.epicId=filter.epics
   else if(plan.milestones.some(m=>m.id===filter.milestones))t.milestoneId=filter.milestones
-  openTask(t)
+  openTask(t,sharing?crypto.randomUUID():undefined)
  }
  async function savePlan(op:Operation){
   if(busy)return
@@ -366,7 +373,7 @@ export default function Page(){
  {msg&&<div className="toast" role="status"><Check size={18}/>{msg}</div>}
  {draft&&<PlanModal p={p} draft={draft} busy={busy} error={error} close={()=>{setDraft(null);setError('')}} save={savePlan}/>}
  {editingSprint&&canManageProjects&&<SprintForm p={p} initial={editingSprint} team={sharing} busy={busy} error={error} close={()=>{if(!busy){setSprint(null);setError('')}}} save={saveSprint}/>}
- {ticket&&<Editor p={p} shared={sharing} owner={canManageProjects} original={ticket} id={code(p,ticket)} exists={ticket.id<p.next} busy={busy} error={error} cancel={closeTicket} save={submit}/>}
+ {ticket&&<Editor p={p} shared={sharing} owner={canManageProjects} original={ticket} id={code(p,ticket)} exists={!createRequestId&&ticket.id<p.next} busy={busy} error={error} cancel={closeTicket} save={(task,remove)=>submit(task,remove,createRequestId)}/>}
  {projectDialog}
  </>
 }

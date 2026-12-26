@@ -11,7 +11,7 @@ import {type Project, taskSchema,projectSchema} from './model'
 // Never select or copy a visitor's private workspace into the shared project.
 const send=(value:unknown,status=200)=>Response.json(value,{status,headers:{'Cache-Control':'private, no-store'}})
 const change=z.union([
- z.object({base:taskSchema.nullable(),task:taskSchema,remove:z.boolean().optional()}).strict(),
+ z.object({base:taskSchema.nullable(),task:taskSchema,remove:z.boolean().optional(),requestId:z.string().uuid().optional()}).strict(),
  z.object({sprint:sprintOperation,rev:z.number().positive().int()}).strict(),
  z.object({planning:planningSchema,rev:z.number().positive().int()}).strict()
 ])
@@ -72,6 +72,12 @@ export async function readTeam(env:Cloudflare.Env,r:Request){
  return reply(row,access.canManageProjects)
 }
 
+async function draftHash(task:Project['tasks'][number]){
+ const bytes=new TextEncoder().encode(JSON.stringify(task))
+ const digest=await crypto.subtle.digest('SHA-256',bytes)
+ return Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('')
+}
+
 export async function writeTeam(env:Cloudflare.Env,r:Request){
  const access=await workspaceAccess(env,r)
  if(!access)return send({},401)
@@ -91,10 +97,22 @@ export async function writeTeam(env:Cloudflare.Env,r:Request){
   const result=await db.prepare("UPDATE team_board SET revision=revision+1,payload=? WHERE project_key='IKTB' AND revision=?").bind(payload,rev).run()
   return result.meta.changes===1?send({rev:rev+1,project:next}):send({conflict:true},409)
  }
- const {base,task,remove}=input.data
+ const {base,task,remove,requestId}=input.data
+ if(requestId&&(base||remove))return send({},422)
  if(remove&&!base)return send({},422)
  if(base&&base.id!==task.id)return send({},422)
+ // Bind a retry to the original normalized draft, even if the saved task changes later.
+ const hash=requestId?await draftHash(task):undefined
  for(let attempt=0;attempt<4;attempt++){
+  if(requestId){
+   const receipt=await db.prepare('SELECT request_hash FROM team_task_creates WHERE user_id=? AND request_id=?')
+    .bind(access.user,requestId).first<{request_hash:string}>()
+   if(receipt){
+    if(receipt.request_hash!==hash)return send({alreadyCreated:true},409)
+    const current=await read(db)
+    return current?reply(current,owner):send({},409)
+   }
+  }
   const row=await read(db)
   if(!row)return send({},409)
   const {rev,project}=snapshot(row)
@@ -121,6 +139,19 @@ export async function writeTeam(env:Cloudflare.Env,r:Request){
   const payload=JSON.stringify(project)
   if(new TextEncoder().encode(payload).length>1500000)return send({},413)
   if(!projectSchema.safeParse(project).success)return send({},409)
+  if(requestId){
+   // Both writes commit together. Only the request that reserved this revision can advance it.
+   const [,updated]=await db.batch([
+    db.prepare(`INSERT INTO team_task_creates (user_id,request_id,request_hash,created_revision)
+     SELECT ?,?,?,revision+1 FROM team_board WHERE project_key='IKTB' AND revision=?
+     ON CONFLICT(user_id,request_id) DO NOTHING`).bind(access.user,requestId,hash,rev),
+    db.prepare(`UPDATE team_board SET revision=revision+1,payload=? WHERE project_key='IKTB' AND revision=?
+     AND EXISTS (SELECT 1 FROM team_task_creates WHERE user_id=? AND request_id=? AND created_revision=team_board.revision+1)`)
+     .bind(payload,rev,access.user,requestId)
+   ])
+   if(updated.meta.changes===1)return reply({revision:rev+1,payload},owner)
+   continue
+  }
   const result=await db.prepare("UPDATE team_board SET revision=revision+1,payload=? WHERE project_key='IKTB' AND revision=?").bind(payload,rev).run()
   if(result.meta.changes===1)return reply({revision:rev+1,payload},owner)
  }
