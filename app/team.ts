@@ -1,4 +1,5 @@
 import {z} from 'zod'
+import {applySprint,sprintOperation,withoutTask} from './sprints'
 import {applyPlan,planningSchema} from './planning'
 import {prepareTeam} from './starterPlan'
 import {initial} from './seed'
@@ -9,7 +10,8 @@ import {type Project, taskSchema,projectSchema} from './model'
 // Never select or copy a visitor's private workspace into the shared project.
 const send=(value:unknown,status=200)=>Response.json(value,{status,headers:{'Cache-Control':'private, no-store'}})
 const change=z.union([
- z.object({base:taskSchema.nullable(),task:taskSchema}).strict(),
+ z.object({base:taskSchema.nullable(),task:taskSchema,remove:z.boolean().optional()}).strict(),
+ z.object({sprint:sprintOperation,rev:z.number().positive().int()}).strict(),
  z.object({planning:planningSchema,rev:z.number().positive().int()}).strict()
 ])
 const read=(db:D1Database)=>db.prepare("SELECT revision,payload FROM team_board WHERE project_key='IKTB'").first<{revision:number,payload:string}>()
@@ -27,8 +29,29 @@ export async function exportTeam(env:Cloudflare.Env, request:Request){
  return file
 }
 
-export async function readTeam(db:D1Database,r:Request){
- if(!r.headers.get('oai-authenticated-user-id'))return send({},401)
+// Membership is decided from persisted sprint records, never from client claims.
+const externalBlocker='Dependency outside shared sprints'
+function viewFor(project:Project,owner:boolean):Project{
+ if(owner)return project
+ const sprints=project.sprints?.filter(s=>s.shared)??[]
+ const shared=new Set(sprints.map(s=>s.id))
+ const visible=project.tasks.filter(t=>t.sprintId&&shared.has(t.sprintId))
+ const ids=new Set(visible.map(t=>t.id))
+ const tasks=visible.map(({epicId,milestoneId,...t})=>{
+  if(t.blockedBy?.taskId&&!ids.has(t.blockedBy.taskId))return {...t,blockedBy:{reason:externalBlocker}}
+  return t
+ })
+ return {name:project.name,key:project.key,next:Math.max(0,...ids)+1,tasks,sprints}
+}
+const reply=(row:{revision:number,payload:string},owner:boolean)=>{
+ const {rev,project}=snapshot(row)
+ return send({rev,project:viewFor(project,owner)})
+}
+
+export async function readTeam(env:Cloudflare.Env,r:Request){
+ const access=await workspaceAccess(env,r)
+ if(!access)return send({},401)
+ const db=env.DB
  let row=await read(db)
  if(!row){
   await db.prepare("INSERT OR IGNORE INTO team_board(project_key,revision,payload) VALUES ('IKTB',1,?)").bind(JSON.stringify(prepareTeam(initial))).run()
@@ -39,40 +62,57 @@ export async function readTeam(db:D1Database,r:Request){
  if(!JSON.parse(row.payload).blockerVersion){
   const next=snapshot(row)
   const saved=await db.prepare("UPDATE team_board SET revision=revision+1,payload=? WHERE project_key='IKTB' AND revision=?").bind(JSON.stringify(next.project),row.revision).run()
-  if(saved.meta.changes===1)return send({...next,rev:row.revision+1})
+  if(saved.meta.changes===1)return reply({revision:row.revision+1,payload:JSON.stringify(next.project)},access.canManageProjects)
   row=await read(db)
   if(!row)return send({},503)
  }
  if(String(row.revision)===new URL(r.url).searchParams.get('rev'))return send({rev:row.revision})
- return send(snapshot(row))
+ return reply(row,access.canManageProjects)
 }
 
-export async function writeTeam(db:D1Database,r:Request){
- if(!r.headers.get('oai-authenticated-user-id'))return send({},401)
+export async function writeTeam(env:Cloudflare.Env,r:Request){
+ const access=await workspaceAccess(env,r)
+ if(!access)return send({},401)
+ const owner=access.canManageProjects,db=env.DB
  if(r.headers.get('X-Ruang')!=='1'||(r.headers.has('origin')&&r.headers.get('origin')!==new URL(r.url).origin))return send({},403)
  const input=change.safeParse(await r.json().catch(()=>null))
  if(!input.success)return send({},422)
- if('planning' in input.data){
+ if('planning' in input.data||'sprint' in input.data){
+  if(!owner)return send({},403)
   const row=await read(db)
   if(!row||row.revision!==input.data.rev)return send({conflict:true},409)
   const {rev,project}=snapshot(row)
   let next:Project
-  try{next=applyPlan(project,input.data.planning)}catch{return send({},422)}
+  try{next='planning' in input.data?applyPlan(project,input.data.planning):applySprint(project,input.data.sprint)}catch{return send({},422)}
   const payload=JSON.stringify(next)
   if(new TextEncoder().encode(payload).length>1500000)return send({},413)
   const result=await db.prepare("UPDATE team_board SET revision=revision+1,payload=? WHERE project_key='IKTB' AND revision=?").bind(payload,rev).run()
   return result.meta.changes===1?send({rev:rev+1,project:next}):send({conflict:true},409)
  }
- const {base,task}=input.data
+ const {base,task,remove}=input.data
+ if(remove&&!base)return send({},422)
  if(base&&base.id!==task.id)return send({},422)
  for(let attempt=0;attempt<4;attempt++){
   const row=await read(db)
   if(!row)return send({},409)
   const {rev,project}=snapshot(row)
+  const view=viewFor(project,owner)
+  const visible=base&&view.tasks.find(t=>t.id===base.id)
+  if(!owner){
+   if(!task.sprintId||!view.sprints?.some(s=>s.id===task.sprintId)||task.epicId||task.milestoneId||
+      (base&&(!visible||task.sprintId!==visible.sprintId))||
+      (task.blockedBy?.taskId&&!view.tasks.some(t=>t.id===task.blockedBy?.taskId)))return send({},403)
+  }
   if(base){
+   if(!visible||JSON.stringify(visible)!==JSON.stringify(base))return send({conflict:true},409)
    const index=project.tasks.findIndex(t=>t.id===base.id)
-   if(index<0||JSON.stringify(project.tasks[index])!==JSON.stringify(base))return send({conflict:true},409)
-   project.tasks[index]=task
+   const previous=project.tasks[index]
+   if(remove)project.tasks=withoutTask(project.tasks,base.id)
+   else if(owner)project.tasks[index]=task
+   else {
+    const preserveHiddenLink=previous.blockedBy?.taskId&&!visible.blockedBy?.taskId&&task.blockedBy?.reason===externalBlocker&&!task.blockedBy.taskId
+    project.tasks[index]={...task,epicId:previous.epicId,milestoneId:previous.milestoneId,blockedBy:preserveHiddenLink?previous.blockedBy:task.blockedBy}
+   }
   }else{
    project.tasks.unshift({...task,id:project.next++})
   }
@@ -80,7 +120,7 @@ export async function writeTeam(db:D1Database,r:Request){
   if(new TextEncoder().encode(payload).length>1500000)return send({},413)
   if(!projectSchema.safeParse(project).success)return send({},409)
   const result=await db.prepare("UPDATE team_board SET revision=revision+1,payload=? WHERE project_key='IKTB' AND revision=?").bind(payload,rev).run()
-  if(result.meta.changes===1)return send({rev:rev+1,project})
+  if(result.meta.changes===1)return reply({revision:rev+1,payload},owner)
  }
  return send({},409)
 }

@@ -11,6 +11,10 @@ import {Monitor,Users,Layers,Milestone} from 'lucide-react'
 import { brandIcon } from './brand'
 import { Landscape } from './landscape'
 import { ProjectDirectory, teamBoard } from './project-directory'
+import {SprintForm,SprintList} from './sprint-ui'
+import {applySprint,effortSummary,type SprintOperation} from './sprints'
+import {durations,efforts,type Sprint} from './model'
+import {Repeat2,ArrowLeft,Inbox} from 'lucide-react'
 import Editor from './editor'
 const labels=['be','fe','data','ui','qa','infra','docs','product']
 export function Tag({area}:{area:Task['area'][number]}){return <span className={'tag '+labels[areas.indexOf(area)]}>{area}</span>}
@@ -26,7 +30,8 @@ const clear:Filter={status:'',epics:'',milestones:'',area:'',priority:'',person:
 export default function Page(){
  const [guest,setGuest]=useState(false),[memory,setMemory]=useState(false)
  const [projects,setProjects]=useState<Project[]>([]),[rev,setRev]=useState(0),[key,setKey]=useState(''),[busy,setBusy]=useState(false)
- const [msg,setMsg]=useState(''),[error,setError]=useState(''),[menu,setMenu]=useState(''),[view,setView]=useState('board')
+ const [msg,setMsg]=useState(''),[error,setError]=useState(''),[menu,setMenu]=useState(''),[view,setView]=useState('sprints')
+ const [sprintId,showSprint]=useState(''),[editingSprint,setSprint]=useState<Sprint|null>(null)
  const [query,search]=useState(''),[filter,setFilter]=useState(clear),[project,setProject]=useState<Project|null>(null),[mode,setMode]=useState('')
  const [ticket,edit]=useState<Task|null>(null),[hover,setHover]=useState(-1),[dragId,drag]=useState(0)
  const file=useRef<HTMLInputElement>(null),dragged=useRef(0)
@@ -39,7 +44,7 @@ export default function Page(){
  const selected=sharing?team?.project:projects.find(x=>x.key===key)
  const applyTeam=(data:{project:Project,rev:number})=>setTeam(t=>!t||t.rev<data.rev?{project:projectSchema.parse(data.project),rev:data.rev}:t)
  useEffect(()=>{
-  if(!sharing||!team||busy||draft||ticket||dragId||project)return
+  if(!sharing||!team||busy||editingSprint||draft||ticket||dragId||project)return
   let active=true,pending=false
   async function refresh(){
    if(document.hidden||pending)return
@@ -57,7 +62,7 @@ export default function Page(){
   window.addEventListener('focus',refresh)
   document.addEventListener('visibilitychange',refresh)
   return()=>{active=false;clearInterval(id);window.removeEventListener('focus',refresh);document.removeEventListener('visibilitychange',refresh)}
- },[sharing,team,busy,draft,ticket,dragId,project])
+ },[sharing,team,busy,editingSprint,draft,ticket,dragId,project])
  
  useEffect(()=>{
  let active=true
@@ -100,7 +105,7 @@ export default function Page(){
  function choose(k:string){
   if(busy||(!canManageProjects&&k!==''&&k!=='@team'))return
   if(k!==key){setTeam(null);setOffline(false);window.scrollTo(0,0)}
-  setKey(k);setMenu('');setFilter(clear);search('');setView('board');setError('')
+  setKey(k);setMenu('');setFilter(clear);search('');setView('sprints');showSprint('');setSprint(null);setError('')
  }
  useEffect(()=>{
   if(!sharing)return
@@ -183,6 +188,31 @@ export default function Page(){
   {projectDialog}
  </>
  const p=selected
+ const current=p.sprints?.find(s=>s.id===sprintId)
+ const inSprint=!!current&&(view==='board'||view==='list')
+ const directory=view==='sprints'||(!current&&(view==='board'||view==='list'))
+ const tasksInView=inSprint?p.tasks.filter(t=>t.sprintId===sprintId):p.tasks
+ function visit(id:string){
+  showSprint(id);setView(id?'board':'sprints');reset();setMenu('');setError('')
+ }
+ function manage(s?:Sprint){
+  setError('');setMenu('')
+  setSprint(s??{id:crypto.randomUUID(),name:'',goal:'',shared:sharing})
+ }
+ async function saveSprint(op:SprintOperation){
+  if(!canManageProjects||busy)return
+  const note=op.action==='remove'?'Sprint deleted. All tasks kept.':'Sprint saved'
+  try{
+   const next=applySprint(p,op)
+   if(sharing){
+    setBusy(true);setError('')
+    const res=await fetch('/api/team',{method:'PUT',headers:{'X-Ruang':'1','Content-Type':'application/json'},redirect:'manual',body:JSON.stringify({rev:team!.rev,sprint:op})})
+    if(!res.ok)throw Error(res.status===409?'This board changed. Close the dialog and reload before trying again.':'Could not save the sprint. Check your access and try again.')
+    applyTeam(await res.json());setOffline(false);setMsg(note)
+   }else if(!await update(next,note))return
+   setSprint(null);visit(op.action==='remove'?'':op.sprint.id)
+  }catch(e){setError(e instanceof Error?e.message:'Could not save this sprint.')}finally{setBusy(false)}
+ }
  async function exportProject(){
   if(!canManageProjects)return
   setMenu('')
@@ -207,16 +237,16 @@ export default function Page(){
  async function submit(t:Task,remove=false){
  const exists=p.tasks.some(x=>x.id===t.id)
  if(sharing){
- if(busy||remove)return
+ if(busy)return
  const base=p.tasks.find(x=>x.id===t.id)??null
  setBusy(true);setError('')
  try{
-  const res=await fetch('/api/team',{method:'PUT',redirect:'manual',headers:{'Content-Type':'application/json','X-Ruang':'1'},body:JSON.stringify({base,task:t})})
-  if(!res.ok)throw Error(res.status===409?'This task has changed. Copy your edits, close the editor and reload before trying again.':res.status===422?'Check the title, status, assignee and blocker.':res.status===413?'Board storage is full.':'Could not save. Check your connection and invitation.')
+  const res=await fetch('/api/team',{method:'PUT',redirect:'manual',headers:{'Content-Type':'application/json','X-Ruang':'1'},body:JSON.stringify({base,task:t,remove})})
+  if(!res.ok)throw Error(res.status===409?'This task has changed. Copy your edits, close the editor and reload before trying again.':res.status===403?'This task is no longer available in a shared sprint. Close the editor and refresh.':res.status===422?'Check the title, status, assignee, effort and blocker.':res.status===413?'Board storage is full.':'Could not save. Check your connection and invitation.')
   const data=await res.json() as {rev:number,project:Project}
   applyTeam(data);edit(null);setOffline(false)
   if(!exists){setFilter(clear);search('')}
-  setMsg(exists?'Team board updated':'Task added to the team board')
+  setMsg(remove?'Task deleted':exists?'Task updated':t.sprintId?'Task added to sprint':'Task added to backlog')
  }catch(e){setError(e instanceof Error?e.message:'Changes have not been saved.')}finally{setBusy(false)}
  return
  }
@@ -239,9 +269,10 @@ export default function Page(){
  const groups=['epics','milestones'] as const
  const milestoneOf=(t:Task)=>plan.milestones.find(m=>m.id===targetOf(p,t))
  function openDraft(d:Draft){setError('');setMenu('');setDraft(d)}
- function focus(k:Kind,id:string){setView('board');setFilter({...clear,[k]:id});search('');setMenu('')}
+ function focus(k:Kind,id:string){showSprint('');setView('backlog');setFilter({...clear,[k]:id});search('');setMenu('')}
  function fresh(status:Task['status']=statuses.find(v=>v===filter.status)||'To do'){
   const t=newTask(p.next,status)
+  if(inSprint)t.sprintId=sprintId
   t.person=persons.find(name=>name===filter.person)||''
   if(plan.epics.some(e=>e.id===filter.epics))t.epicId=filter.epics
   else if(plan.milestones.some(m=>m.id===filter.milestones))t.milestoneId=filter.milestones
@@ -261,8 +292,8 @@ export default function Page(){
    setDraft(null);reset()
   }catch(e){setError(e instanceof Error?e.message:'Could not save changes.')}finally{setBusy(false)}
  }
- const done=p.tasks.filter(t=>t.status==='Complete').length,percent=Math.round(100*done/(p.tasks.length||1))
- const filtered=p.tasks.filter(t=>(!filter.status||filter.status===t.status)&&(!filter.epics||(t.epicId||'-')===filter.epics)&&(!filter.milestones||(targetOf(p,t)||'-')===filter.milestones)&&(!filter.person||(t.person||'-')===filter.person)&&(!filter.area||t.area.some(a=>a===filter.area))&&(!filter.priority||filter.priority===t.priority)&&[code(p,t),t.title,t.description,blockerText(p,t),t.status,t.person,epicOf(p,t)?.name,milestoneOf(t)?.name,...t.area].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
+ const done=tasksInView.filter(t=>t.status==='Complete').length,percent=Math.round(100*done/(tasksInView.length||1))
+ const filtered=tasksInView.filter(t=>(!filter.status||filter.status===t.status)&&(!filter.epics||(t.epicId||'-')===filter.epics)&&(!filter.milestones||(targetOf(p,t)||'-')===filter.milestones)&&(!filter.person||(t.person||'-')===filter.person)&&(!filter.area||t.area.some(a=>a===filter.area))&&(!filter.priority||filter.priority===t.priority)&&[code(p,t),t.title,t.description,blockerText(p,t),t.status,t.person,epicOf(p,t)?.name,milestoneOf(t)?.name,...t.area].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
  const count=Object.values(filter).filter(Boolean).length
  const reset=()=>{setFilter(clear);search('')}
  function card(t:Task){
@@ -271,9 +302,10 @@ export default function Page(){
  return <article key={t.id} className={'task '+(dragId===t.id?'drag':'')} draggable={!busy&&view==='board'} onDragStart={e=>{dragged.current=t.id;e.dataTransfer.setData('text/plain',code(p,t));e.dataTransfer.effectAllowed='move';drag(t.id)}} onDragEnd={()=>{setHover(-1);drag(0);dragged.current=0}}>
  <span className="cardtop"><span className="code">{code(p,t)}<CopyId id={code(p,t)}/></span><span className={'prior pr'+priorities.indexOf(t.priority)} title={'Priority '+t.priority}><Flag size={14} fill="currentColor"/>{t.priority}</span></span>
  <span className="taskTitle"><button className="openCard" disabled={busy} onClick={()=>openTask(t)} aria-label={code(p,t)+' '+t.title}><strong>{t.title}</strong></button>
+ {view==='backlog'&&t.sprintId&&<span className="taskGroup"><Repeat2 size={13}/>{p.sprints?.find(s=>s.id===t.sprintId)?.name}</span>}
  {t.epicId?<span className="taskGroup" title={milestoneOf(t)?.name}><Layers size={13}/>{epicOf(p,t)?.name}</span>:t.milestoneId&&<span className="taskGroup"><Milestone size={13}/>{milestoneOf(t)?.name}</span>}</span>
- <span className="tags">{blocked&&view==='board'&&chip}{t.area.map(a=><Tag key={a} area={a}/>)}</span>
- {view==='list'&&(blocked?chip:<span className={'status s'+statuses.indexOf(t.status)}>{t.status}</span>)}
+ <span className="tags">{t.effort&&<span className="pointChip" title={'Effort · '+durations[efforts.indexOf(t.effort)]}>{t.effort} {t.effort===1?'pt':'pts'}</span>}{blocked&&view==='board'&&chip}{t.area.map(a=><Tag key={a} area={a}/>)}</span>
+ {(view==='list'||view==='backlog')&&(blocked?chip:<span className={'status s'+statuses.indexOf(t.status)}>{t.status}</span>)}
  <span className="foot"><span>{t.type}</span><Assignee name={t.person}/><span className="who">{t.person||'Unassigned'}</span></span>
  </article>
  }
@@ -284,8 +316,8 @@ export default function Page(){
  {sharing&&offline&&<div className="error" role="alert">Sync paused. The board will retry automatically.</div>}
  <section className="hero">
  <Landscape/>
- <div className="eyebrow">{guest?<><Monitor size={15}/>{memory?'Guest · Temporary session':'Guest · This browser only'}</>:sharing?<><Users size={16}/>Team board · Invite only</>:<><LockKeyhole size={14}/>Private project</>}</div>
- <div className="projecthead"><h1>{p.name}</h1>
+ <div className="eyebrow">{inSprint&&<>{p.name} · </>}{guest?<><Monitor size={15}/>{memory?'Guest · Temporary session':'Guest · This browser only'}</>:sharing?<><Users size={16}/>{inSprint?(current?.shared?'Shared sprint':'Private sprint'):'Team board · Invite only'}</>:<><LockKeyhole size={14}/>Private project</>}</div>
+ <div className="projecthead"><h1>{inSprint?current?.name:p.name}</h1>
  {canManageProjects&&<div className="anchor">
   <button aria-label="Project settings" className="dots" onClick={()=>toggle('tools')}><Ellipsis size={23}/></button>
   {menu==='tools'&&<div className="menu tools">
@@ -295,22 +327,30 @@ export default function Page(){
   </div>}
  </div>}
  </div>
- <div className="progress"><div><div style={{width:percent+'%'}}/></div><b>{percent}%</b><span>·</span>{done} of {p.tasks.length} {p.tasks.length===1?'task':'tasks'} complete</div>
+ {directory?<div className="sprintOverview">{p.sprints?.length||0} {p.sprints?.length===1?'sprint':'sprints'}{canManageProjects?' · '+p.tasks.length+(p.tasks.length===1?' task':' tasks')+' in backlog':' shared with you'}</div>:<div className="progress"><div><div style={{width:percent+'%'}}/></div><b>{percent}%</b><span>·</span>{done} of {tasksInView.length} {tasksInView.length===1?'task':'tasks'} complete</div>}
  </section>
+ {inSprint&&current&&<div className="sprintHeader">
+ <button disabled={busy} onClick={()=>visit('')}><ArrowLeft size={16}/>All sprints</button>
+ <span>{effortSummary(tasksInView)}</span>
+ {canManageProjects&&<button disabled={busy} className="secondary" onClick={()=>manage(current)}><Pencil size={15}/>Manage sprint</button>}
+ {current.goal&&<p>{current.goal}</p>}</div>}
  <div className="toolbar"><div className="views">
- {([['board','Board',Columns3],['list','List',List],['epics','Epics',Layers],['milestones','Milestones',Milestone]] as const).map(([id,title,Icon])=><button key={id} aria-pressed={view===id} className={view===id?'active':''} onClick={()=>{if(view!==id&&(kind||id==='epics'||id==='milestones'))reset();setView(id);setMenu('')}}><Icon size={18}/>{title}</button>)}
+ {((inSprint?[['board','Kanban',Columns3],['list','List',List]] as const:[['sprints','Board',Columns3],['backlog','Backlog',Inbox],['epics','Epics',Layers],['milestones','Milestones',Milestone]] as const)).map(([id,title,Icon])=>{
+ const active=id===(directory?'sprints':view)
+ return (canManageProjects||inSprint||id==='sprints')&&<button key={id} disabled={busy} aria-pressed={active} className={active?'active':''} onClick={()=>{if(!inSprint){reset();showSprint('')}setView(id);setMenu('')}}><Icon size={18}/>{title}</button>
+ })}
  </div>
- <div className="spacer"/><div className="finder"><Search size={17}/><input type="search" placeholder={'Search '+noun+'s'+'...'} value={query} aria-label={'Search '+noun+'s'} onChange={e=>search(e.target.value)}/></div>
+ <div className="spacer"/>{directory?canManageProjects&&<button disabled={busy} className="primary" onClick={()=>manage()}><Plus size={18}/>New sprint</button>:<><div className="finder"><Search size={17}/><input type="search" placeholder={'Search '+noun+'s'+'...'} value={query} aria-label={'Search '+noun+'s'} onChange={e=>search(e.target.value)}/></div>
  {kind?<button className="primary add" disabled={busy} onClick={()=>openDraft(draftFor(kind))}><Plus size={18}/>Add {noun}</button>:<>
  <div className="anchor filters"><button className={'secondary '+(count?'chosen':'')} onClick={()=>toggle('filters')}><SlidersHorizontal size={16}/>Filter{count?' ('+count+')':''}</button>
  {menu==='filters'&&<div className="menu filterpanel"><div className="row"><b>Filter tasks</b><button onClick={reset}>Reset</button></div>
  {(['area','priority','person','status'] as const).map((f,i)=><label key={f}>{['Area','Priority','Assignee','Status'][i]}<select value={filter[f]} onChange={e=>setFilter({...filter,[f]:e.target.value})}><option value="">All</option>{[areas,priorities,[...persons,'-'],statuses][i].map(v=><option value={v} key={v}>{v==='-'?'Unassigned':v}</option>)}</select></label>)}
- {groups.map(k=><label key={k}>{labelFor(k)}<select value={filter[k]} onChange={e=>setFilter({...filter,[k]:e.target.value})}><option value="">All</option><option value="-">No {labelFor(k)}</option>{plan[k].map(m=><option value={m.id} key={m.id}>{m.name}</option>)}</select></label>)}
+ {canManageProjects&&groups.map(k=><label key={k}>{labelFor(k)}<select value={filter[k]} onChange={e=>setFilter({...filter,[k]:e.target.value})}><option value="">All</option><option value="-">No {labelFor(k)}</option>{plan[k].map(m=><option value={m.id} key={m.id}>{m.name}</option>)}</select></label>)}
  <button className="primary" onClick={()=>setMenu('')}>Show {filtered.length} {filtered.length===1?'task':'tasks'}</button></div>}</div>
- <button className="primary add" disabled={busy} onClick={()=>fresh()}><Plus size={18}/>Add task</button></>}</div>
+ <button className="primary add" disabled={busy} onClick={()=>fresh()}><Plus size={18}/>Add task</button></>}</>}</div>
  {!kind&&groups.some(k=>filter[k])&&<div className="planScope">{groups.map(k=>filter[k]&&<button key={k} onClick={()=>setFilter({...filter,[k]:''})}>{filter[k]==='-'?'No '+labelFor(k):labelFor(k)+' · '+(plan[k].find(m=>m.id===filter[k])?.name||'Deleted')}<X size={14}/></button>)}<span>{filtered.length} {filtered.length===1?'task':'tasks'}</span></div>}
- {error&&!project&&!ticket&&!draft&&<div className="error">{error}<button onClick={()=>setError('')}><X size={16}/></button></div>}
- {kind?<Planning p={p} kind={kind} query={query} open={openDraft} focus={focus} reset={reset}/>:!filtered.length&&(query||count)?<div className="empty">No matching tasks.<button className="secondary" onClick={reset}>Clear filters and search</button></div>:
+ {error&&!project&&!ticket&&!draft&&!editingSprint&&<div className="error">{error}<button onClick={()=>setError('')}><X size={16}/></button></div>}
+ {directory?<SprintList p={p} open={visit} create={canManageProjects?()=>manage():undefined}/>:kind?<Planning p={p} kind={kind} query={query} open={openDraft} focus={focus} reset={reset}/>:!filtered.length&&(query||count)?<div className="empty">No matching tasks.<button className="secondary" onClick={reset}>Clear filters and search</button></div>:
  view==='board'?<div className="board">{statuses.map((status,i)=>{
  const group=filtered.filter(t=>t.status===status),Icon=icons[i]
  return <section className={'lane s'+i+(hover===i?' over':'')} key={status} onDragOver={e=>{if(dragged.current){e.preventDefault();setHover(i)}}} onDrop={e=>{e.preventDefault();drop(i)}}>
@@ -321,7 +361,8 @@ export default function Page(){
  </main>
  {msg&&<div className="toast" role="status"><Check size={18}/>{msg}</div>}
  {draft&&<PlanModal p={p} draft={draft} busy={busy} error={error} close={()=>{setDraft(null);setError('')}} save={savePlan}/>}
- {ticket&&<Editor p={p} shared={sharing} original={ticket} id={code(p,ticket)} exists={ticket.id<p.next} busy={busy} error={error} cancel={closeTicket} save={submit}/>}
+ {editingSprint&&canManageProjects&&<SprintForm p={p} initial={editingSprint} team={sharing} busy={busy} error={error} close={()=>{if(!busy){setSprint(null);setError('')}}} save={saveSprint}/>}
+ {ticket&&<Editor p={p} shared={sharing} owner={canManageProjects} original={ticket} id={code(p,ticket)} exists={ticket.id<p.next} busy={busy} error={error} cancel={closeTicket} save={submit}/>}
  {projectDialog}
  </>
 }

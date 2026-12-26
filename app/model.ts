@@ -30,11 +30,18 @@ export const legacyTaskSchema=z.object({
   hours:z.number().min(0).max(999),blocked:z.string().max(300),ac:checks,dod:checks,epicId:optionalId,milestoneId:optionalId
 })
 export type LegacyTask=z.infer<typeof legacyTaskSchema>
+export const efforts=[0.5,1,2,3,5,8] as const
+export const durations=['1 hour','2 hours','4 hours','1 day','2 days','5 days']
+export const sprintSchema=z.object({
+ id:planId,name:z.string().trim().min(1).max(90),goal:z.string().trim().max(400),shared:z.boolean()
+}).strict()
+export type Sprint=z.infer<typeof sprintSchema>
 export const taskSchema=z.object({
  id:z.number().int().positive().max(999999),title,description:z.string().max(descriptionLimit),
  area:z.array(z.enum(areas)).min(1).max(8),type:z.enum(types),priority:z.enum(priorities),
  status:z.enum(statuses),person:z.union([z.enum(persons),z.literal('')]),
  epicId:optionalId,milestoneId:optionalId,
+ sprintId:optionalId,effort:z.union([z.literal(0.5),z.literal(1),z.literal(2),z.literal(3),z.literal(5),z.literal(8)]).optional(),
  blockedBy:z.object({taskId:z.number().int().positive().max(999999).optional(),reason:z.string().trim().max(600).optional()}).strict().optional()
 }).strict().refine(t=>t.status==='Blocked'
  ? !!(t.blockedBy?.taskId||t.blockedBy?.reason)&&t.blockedBy?.taskId!==t.id
@@ -74,11 +81,14 @@ export function blockerText(p:Project,t:Task){
 const unique=(arr:unknown[])=>new Set(arr).size===arr.length
 export const projectSchema=z.object({
  key:z.string().regex(/^[A-Z][A-Z0-9]{1,7}$/),name:title,next:z.number().int().positive().max(1000000),
+ sprints:z.array(sprintSchema).max(300).optional(),
  tasks:z.array(z.union([taskSchema,legacyTaskSchema.transform(t=>migrateTask(t))])).max(1000),plan:planSchema.optional(),blockerVersion:z.literal(1).optional()
 }).refine(p=>{
  const {epics,milestones}=p.plan??{epics:[],milestones:[]}
  const e=new Set(epics.map(x=>x.id)),m=new Set(milestones.map(x=>x.id))
- return [epics,milestones].every(list=>unique(list.map(x=>x.id))&&unique(list.map(x=>x.name.toLowerCase())))&&
+ const sprints=p.sprints??[]
+ return unique(sprints.map(s=>s.id))&&unique(sprints.map(s=>s.name.toLowerCase()))&&
+ p.tasks.every(t=>!t.sprintId||sprints.some(s=>s.id===t.sprintId))&&[epics,milestones].every(list=>unique(list.map(x=>x.id))&&unique(list.map(x=>x.name.toLowerCase())))&&
  milestones.every(x=>!x.milestoneId)&&epics.every(x=>!x.due&&(!x.milestoneId||m.has(x.milestoneId)))&&
  validLinks(p.tasks)&&unique(p.tasks.map(t=>t.id))&&p.tasks.every(t=>t.id<p.next&&(!t.epicId||e.has(t.epicId))&&(!t.milestoneId||(!t.epicId&&m.has(t.milestoneId))))
 })
